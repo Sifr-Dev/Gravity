@@ -1,0 +1,4 @@
+# Sample workload image. Build bin/sample-app first.
+FROM scratch
+COPY bin/sample-app /sample-app
+ENTRYPOINT ["/sample-app"]

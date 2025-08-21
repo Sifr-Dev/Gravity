@@ -1,0 +1,19 @@
+{
+  "name": "Gravity",
+  "displayName": "Gravity",
+  "repo": "Gravity",
+  "description": "Kubernetes operator for SLO-gated progressive delivery of stateless web workloads",
+  "summary": "Go controller-runtime operator that rolls a workload out through canary or blue/green steps and rolls back automatically when Prometheus-measured error-rate or latency SLOs are breached. Ships the CRD, Helm chart, Terraform kind module and OpenTelemetry/Prometheus/Grafana assets used to prove the rollback on a local cluster.",
+  "stack": [
+    "go",
+    "kubernetes",
+    "helm",
+    "terraform",
+    "prometheus",
+    "opentelemetry"
+  ],
+  "status": "active",
+  "primary_language": "Go",
+  "license": "MIT",
+  "test_count": 24
+}

@@ -1,0 +1,133 @@
+# Default values for the Gravity operator chart.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/sifr-dev/gravity-operator
+  # Defaults to .Chart.AppVersion when empty.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+operator:
+  # Elect a single leader when running more than one replica.
+  leaderElection: false
+  # Timeout for Prometheus API queries issued by the operator.
+  prometheusTimeout: 10s
+  extraArgs: []
+  logLevel: info
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+rbac:
+  create: true
+  # Set to false to manage the ClusterRole yourself.
+  clusterRoleName: ""
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: false
+  capabilities:
+    drop:
+      - ALL
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 256Mi
+  requests:
+    cpu: 50m
+    memory: 64Mi
+
+metrics:
+  enabled: true
+  port: 8081
+  service:
+    enabled: true
+    annotations: {}
+    labels: {}
+
+monitoring:
+  # Requires the Prometheus Operator CRDs (prometheus-operator or
+  # kube-prometheus-stack). Disabled by default so the chart installs on a
+  # plain cluster.
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+  podMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+    # Only pods created by GravityApp workloads are selected.
+    selector:
+      matchLabels:
+        gravity.sifr.dev/managed: "true"
+  prometheusRule:
+    enabled: false
+    labels: {}
+    # Alert thresholds. Keep these aligned with the GravityApp SLO defaults.
+    thresholds:
+      errorRatio: 0.05
+      latencyP99Seconds: 0.5
+      reconcileErrorRate: 0.1
+
+  # A small single-replica Prometheus for kind/local clusters. It scrapes pods
+  # annotated with prometheus.io/scrape=true, which the operator sets on every
+  # workload it creates. Not for production.
+  localPrometheus:
+    enabled: false
+    image:
+      repository: prom/prometheus
+      tag: v2.55.1
+      pullPolicy: IfNotPresent
+    retention: 2h
+    scrapeInterval: 5s
+    evaluationInterval: 5s
+    resources:
+      limits:
+        cpu: 500m
+        memory: 512Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+
+# OpenTelemetry Collector (contrib distribution) deployed as a standalone
+# collector. The sample app exports OTLP/HTTP traces to it when
+# OTEL_EXPORTER_OTLP_ENDPOINT points at the collector service.
+otel:
+  enabled: false
+  image:
+    repository: otel/opentelemetry-collector-contrib
+    tag: "0.111.0"
+    pullPolicy: IfNotPresent
+  service:
+    otlpGRPCPort: 4317
+    otlpHTTPPort: 4318
+    metricsPort: 8889
+  resources:
+    limits:
+      cpu: 300m
+      memory: 256Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
+  # Extra attributes added to every signal.
+  environment: local
+  # Override the built-in collector configuration entirely.
+  config: ""
+
+# Sample crontab? No. Workloads are created by GravityApp resources.

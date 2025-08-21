@@ -1,0 +1,47 @@
+suite: monitoring resources
+templates:
+  - templates/servicemonitor.yaml
+  - templates/podmonitor.yaml
+  - templates/prometheusrule.yaml
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a ServiceMonitor when enabled
+    template: templates/servicemonitor.yaml
+    set:
+      monitoring.serviceMonitor.enabled: true
+    asserts:
+      - isKind:
+          of: ServiceMonitor
+      - equal:
+          path: spec.endpoints[0].port
+          value: metrics
+
+  - it: renders a PodMonitor selecting Gravity workloads
+    template: templates/podmonitor.yaml
+    set:
+      monitoring.podMonitor.enabled: true
+    asserts:
+      - isKind:
+          of: PodMonitor
+      - equal:
+          path: spec.selector.matchLabels["gravity.sifr.dev/managed"]
+          value: "true"
+      - equal:
+          path: spec.podMetricsEndpoints[0].port
+          value: http
+
+  - it: renders SLO alerts with the configured threshold
+    template: templates/prometheusrule.yaml
+    set:
+      monitoring.prometheusRule.enabled: true
+      monitoring.prometheusRule.thresholds.errorRatio: 0.02
+    asserts:
+      - isKind:
+          of: PrometheusRule
+      - matchRegex:
+          path: spec.groups[1].rules[0].expr
+          pattern: "0.02"
