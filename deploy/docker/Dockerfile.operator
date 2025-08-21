@@ -1,0 +1,4 @@
+# Operator image. Build bin/gravity-operator first (make build-images does).
+FROM scratch
+COPY bin/gravity-operator /gravity-operator
+ENTRYPOINT ["/gravity-operator"]

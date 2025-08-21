@@ -1,0 +1,38 @@
+apiVersion: gravity.sifr.dev/v1alpha1
+kind: GravityApp
+metadata:
+  name: sample
+  namespace: default
+  labels:
+    app.kubernetes.io/part-of: gravity-demo
+spec:
+  image: gravity/sample-app:1.0.0
+  replicas: 4
+  port: 8080
+  servicePort: 80
+  strategy: canary
+  canary:
+    steps:
+      # Each step holds the weight, waits for the new pods, then evaluates the
+      # SLO gates over the configured window before advancing.
+      - weight: 25
+        pause: 20s
+        analysis: true
+      - weight: 50
+        pause: 20s
+        analysis: true
+      - weight: 100
+        pause: 10s
+        analysis: false
+  slo:
+    provider: prometheus
+    endpoint: http://gravity-prometheus.gravity-system.svc:9090
+    window: 20s
+    minRequests: 20
+    failureLimit: 2
+    errorRateThreshold: 0.10
+    latencyP99ThresholdMs: 400
+    analysisInterval: 5s
+    analysisTimeout: 90s
+  rollbackOnFailure: true
+  historyLimit: 10

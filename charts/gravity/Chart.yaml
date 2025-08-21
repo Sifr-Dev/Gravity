@@ -1,0 +1,19 @@
+apiVersion: v2
+name: gravity
+description: SLO-gated progressive delivery operator for stateless web workloads
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+keywords:
+  - kubernetes
+  - operator
+  - canary
+  - blue-green
+  - slo
+  - progressive-delivery
+home: https://github.com/Sifr-Dev/Gravity
+sources:
+  - https://github.com/Sifr-Dev/Gravity
+maintainers:
+  - name: Mohamed Salahi

@@ -1,0 +1,4 @@
+# Traffic generator image. Build bin/loadgen first.
+FROM scratch
+COPY bin/loadgen /loadgen
+ENTRYPOINT ["/loadgen"]

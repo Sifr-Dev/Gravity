@@ -1,0 +1,9 @@
+bin/
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+kubeconfig
+*.tgz
+.DS_Store

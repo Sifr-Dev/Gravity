@@ -1,0 +1,62 @@
+{{- if .Values.otel.enabled }}
+{{- $collector := include "gravity.otelCollectorName" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $collector }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravity.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel-collector
+data:
+  config.yaml: |
+    {{- if .Values.otel.config }}
+    {{- .Values.otel.config | nindent 4 }}
+    {{- else }}
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+
+    processors:
+      batch:
+        timeout: 2s
+        send_batch_size: 512
+      resource:
+        attributes:
+          - key: deployment.environment
+            value: {{ .Values.otel.environment | quote }}
+            action: upsert
+
+    exporters:
+      debug:
+        verbosity: basic
+      prometheus:
+        endpoint: 0.0.0.0:{{ .Values.otel.service.metricsPort }}
+        resource_to_telemetry_conversion:
+          enabled: true
+
+    service:
+      extensions: [health_check]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [resource, batch]
+          exporters: [debug]
+        metrics:
+          receivers: [otlp]
+          processors: [resource, batch]
+          exporters: [prometheus, debug]
+        logs:
+          receivers: [otlp]
+          processors: [resource, batch]
+          exporters: [debug]
+    {{- end }}
+{{- end }}

@@ -1,0 +1,48 @@
+{{- if .Values.rbac.create }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "gravity.clusterRoleName" . }}
+  labels:
+    {{- include "gravity.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["gravity.sifr.dev"]
+    resources: ["gravityapps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["gravity.sifr.dev"]
+    resources: ["gravityapps/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["gravity.sifr.dev"]
+    resources: ["gravityapps/finalizers"]
+    verbs: ["update"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "gravity.clusterRoleName" . }}
+  labels:
+    {{- include "gravity.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "gravity.clusterRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "gravity.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

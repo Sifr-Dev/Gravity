@@ -1,0 +1,340 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: gravityapps.gravity.sifr.dev
+  labels:
+    app.kubernetes.io/name: gravity
+    app.kubernetes.io/component: crd
+spec:
+  group: gravity.sifr.dev
+  scope: Namespaced
+  names:
+    kind: GravityApp
+    listKind: GravityAppList
+    plural: gravityapps
+    singular: gravityapp
+    shortNames:
+      - gapp
+      - gravity
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: Stable
+          type: string
+          jsonPath: .status.stableImage
+          priority: 1
+        - name: Target
+          type: string
+          jsonPath: .status.targetImage
+          priority: 1
+        - name: Weight
+          type: integer
+          jsonPath: .status.candidateWeight
+        - name: Rollbacks
+          type: integer
+          jsonPath: .status.rollbackCount
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: GravityApp is a versioned stateless web workload managed by Gravity.
+          required:
+            - spec
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              description: Desired workload and rollout gates.
+              required:
+                - image
+              properties:
+                image:
+                  type: string
+                  description: Container image to roll out. Changing it starts a release.
+                  minLength: 1
+                replicas:
+                  type: integer
+                  format: int32
+                  description: Total replicas across stable and candidate workloads.
+                  default: 2
+                  minimum: 1
+                port:
+                  type: integer
+                  format: int32
+                  description: Container port serving HTTP.
+                  default: 8080
+                  minimum: 1
+                  maximum: 65535
+                servicePort:
+                  type: integer
+                  format: int32
+                  description: Port exposed by the Service.
+                  default: 80
+                  minimum: 1
+                  maximum: 65535
+                strategy:
+                  type: string
+                  description: Progressive delivery strategy.
+                  enum:
+                    - canary
+                    - blueGreen
+                  default: canary
+                canary:
+                  type: object
+                  properties:
+                    steps:
+                      type: array
+                      items:
+                        type: object
+                        required:
+                          - weight
+                        properties:
+                          weight:
+                            type: integer
+                            format: int32
+                            description: Percentage of replicas running the new version.
+                            minimum: 0
+                            maximum: 100
+                          pause:
+                            type: string
+                            description: Dwell time before analysis (Go duration).
+                            default: 30s
+                          analysis:
+                            type: boolean
+                            description: Evaluate SLO gates after the pause.
+                            default: false
+                slo:
+                  type: object
+                  description: Health gates evaluated during a release.
+                  properties:
+                    provider:
+                      type: string
+                      enum:
+                        - prometheus
+                      default: prometheus
+                    endpoint:
+                      type: string
+                      default: http://prometheus.monitoring.svc:9090
+                    window:
+                      type: string
+                      default: 60s
+                    minRequests:
+                      type: number
+                      format: double
+                      default: 20
+                      minimum: 0
+                    failureLimit:
+                      type: integer
+                      format: int32
+                      default: 2
+                      minimum: 1
+                    errorRateThreshold:
+                      type: number
+                      format: double
+                      description: Maximum tolerated 5xx fraction (0-1).
+                      default: 0.05
+                      minimum: 0
+                      maximum: 1
+                    latencyP99ThresholdMs:
+                      type: number
+                      format: double
+                      default: 500
+                      minimum: 0
+                    analysisInterval:
+                      type: string
+                      default: 10s
+                    analysisTimeout:
+                      type: string
+                      default: 3m
+                    queries:
+                      type: object
+                      properties:
+                        errorRate:
+                          type: string
+                        latencyP99:
+                          type: string
+                        requests:
+                          type: string
+                rollbackOnFailure:
+                  type: boolean
+                  description: Automatically revert a release that breaches its SLOs.
+                  default: true
+                historyLimit:
+                  type: integer
+                  format: int32
+                  default: 10
+                  minimum: 1
+                env:
+                  type: array
+                  items:
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
+                resources:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                podAnnotations:
+                  type: object
+                  additionalProperties:
+                    type: string
+            status:
+              type: object
+              description: Observed state. Written only through the status subresource.
+              properties:
+                observedGeneration:
+                  type: integer
+                  format: int64
+                phase:
+                  type: string
+                message:
+                  type: string
+                stableImage:
+                  type: string
+                targetImage:
+                  type: string
+                serviceName:
+                  type: string
+                totalReplicas:
+                  type: integer
+                  format: int32
+                stableReplicas:
+                  type: integer
+                  format: int32
+                candidateReplicas:
+                  type: integer
+                  format: int32
+                candidateWeight:
+                  type: integer
+                  format: int32
+                release:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    image:
+                      type: string
+                    strategy:
+                      type: string
+                    stepIndex:
+                      type: integer
+                      format: int32
+                    totalSteps:
+                      type: integer
+                      format: int32
+                    phase:
+                      type: string
+                    stepDeadline:
+                      type: string
+                      format: date-time
+                    analysisDeadline:
+                      type: string
+                      format: date-time
+                    rolloutDeadline:
+                      type: string
+                      format: date-time
+                    consecutiveFailures:
+                      type: integer
+                      format: int32
+                    startedAt:
+                      type: string
+                      format: date-time
+                    updatedAt:
+                      type: string
+                      format: date-time
+                lastAnalysis:
+                  type: object
+                  properties:
+                    time:
+                      type: string
+                      format: date-time
+                    track:
+                      type: string
+                    errorRate:
+                      type: number
+                      format: double
+                    latencyP99Ms:
+                      type: number
+                      format: double
+                    requests:
+                      type: number
+                      format: double
+                    passed:
+                      type: boolean
+                    message:
+                      type: string
+                history:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      image:
+                        type: string
+                      startedAt:
+                        type: string
+                        format: date-time
+                      completedAt:
+                        type: string
+                        format: date-time
+                      outcome:
+                        type: string
+                      reason:
+                        type: string
+                lastFailedImage:
+                  type: string
+                lastFailureReason:
+                  type: string
+                rollbackCount:
+                  type: integer
+                  format: int32
+                conditions:
+                  type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys:
+                    - type
+                  items:
+                    type: object
+                    required:
+                      - lastTransitionTime
+                      - message
+                      - reason
+                      - status
+                      - type
+                    properties:
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+                      message:
+                        type: string
+                        maxLength: 32768
+                      observedGeneration:
+                        type: integer
+                        format: int64
+                        minimum: 0
+                      reason:
+                        type: string
+                        maxLength: 1024
+                        minLength: 1
+                        pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      status:
+                        type: string
+                        enum:
+                          - "True"
+                          - "False"
+                          - "Unknown"
+                      type:
+                        type: string
+                        maxLength: 316
+                        pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$

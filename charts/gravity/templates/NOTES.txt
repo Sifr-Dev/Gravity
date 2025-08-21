@@ -1,0 +1,43 @@
+Gravity operator is installed.
+
+Create a GravityApp to deploy a workload:
+
+  kubectl apply -f https://raw.githubusercontent.com/Sifr-Dev/Gravity/main/examples/sample-app/app.yaml
+
+or inline:
+
+  cat <<'EOF' | kubectl apply -f -
+  apiVersion: gravity.sifr.dev/v1alpha1
+  kind: GravityApp
+  metadata:
+    name: sample
+  spec:
+    image: ghcr.io/sifr-dev/gravity-sample-app:1.0.0
+    replicas: 4
+  EOF
+
+Watch the rollout and its SLO gates:
+
+  kubectl get gravityapps
+  kubectl get gapp sample -o jsonpath='{.status.phase}{"\n"}{.status.message}{"\n"}'
+  kubectl describe gapp sample
+
+The operator is cluster-scoped. Metrics are exposed at
+{{ include "gravity.fullname" . }}-metrics.{{ .Release.Namespace }}.svc:{{ .Values.metrics.port }}/metrics.
+
+{{- if .Values.monitoring.localPrometheus.enabled }}
+
+A local Prometheus is running at {{ include "gravity.prometheusName" . }}.{{ .Release.Namespace }}.svc:9090.
+Point GravityApps at it with:
+
+  spec:
+    slo:
+      endpoint: http://{{ include "gravity.prometheusName" . }}.{{ .Release.Namespace }}.svc:9090
+{{- end }}
+{{- if .Values.otel.enabled }}
+
+OTLP endpoints:
+
+  traces/metrics/logs (HTTP): http://{{ include "gravity.otelCollectorName" . }}.{{ .Release.Namespace }}.svc:{{ .Values.otel.service.otlpHTTPPort }}
+  traces/metrics/logs (gRPC): {{ include "gravity.otelCollectorName" . }}.{{ .Release.Namespace }}.svc:{{ .Values.otel.service.otlpGRPCPort }}
+{{- end }}

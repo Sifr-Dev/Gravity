@@ -1,0 +1,89 @@
+{{- if .Values.otel.enabled }}
+{{- $collector := include "gravity.otelCollectorName" . }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $collector }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravity.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "gravity.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: otel-collector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "gravity.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: otel-collector
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/otel-collector-config.yaml") . | sha256sum }}
+    spec:
+      containers:
+        - name: collector
+          image: "{{ .Values.otel.image.repository }}:{{ .Values.otel.image.tag }}"
+          imagePullPolicy: {{ .Values.otel.image.pullPolicy }}
+          args:
+            - --config=/etc/otelcol/config.yaml
+          ports:
+            - name: otlp-grpc
+              containerPort: {{ .Values.otel.service.otlpGRPCPort }}
+            - name: otlp-http
+              containerPort: {{ .Values.otel.service.otlpHTTPPort }}
+            - name: metrics
+              containerPort: {{ .Values.otel.service.metricsPort }}
+            - name: health
+              containerPort: 13133
+          readinessProbe:
+            httpGet:
+              path: /
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.otel.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $collector }}-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $collector }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravity.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel-collector
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ include "gravity.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: otel-collector
+  ports:
+    - name: otlp-grpc
+      port: {{ .Values.otel.service.otlpGRPCPort }}
+      targetPort: otlp-grpc
+    - name: otlp-http
+      port: {{ .Values.otel.service.otlpHTTPPort }}
+      targetPort: otlp-http
+    - name: metrics
+      port: {{ .Values.otel.service.metricsPort }}
+      targetPort: metrics
+{{- end }}
