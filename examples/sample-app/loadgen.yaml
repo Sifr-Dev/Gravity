@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+  namespace: default
+  labels:
+    app: loadgen
+    app.kubernetes.io/part-of: gravity-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: loadgen
+  template:
+    metadata:
+      labels:
+        app: loadgen
+    spec:
+      containers:
+        - name: loadgen
+          image: gravity/loadgen:0.1.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - -url
+            - http://sample.default.svc.cluster.local/
+            - -qps
+            - "40"
+            - -concurrency
+            - "4"
+          resources:
+            limits:
+              cpu: 200m
+              memory: 64Mi
+            requests:
+              cpu: 20m
+              memory: 16Mi
