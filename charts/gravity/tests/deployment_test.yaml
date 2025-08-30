@@ -1,4 +1,7 @@
 suite: operator workload
+release:
+  name: gravity
+  namespace: gravity-system
 templates:
   - templates/deployment.yaml
   - templates/serviceaccount.yaml
@@ -24,6 +27,12 @@ tests:
       - equal:
           path: spec.template.spec.serviceAccountName
           value: gravity
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/component"]
+          value: operator
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: operator
 
   - it: honours image overrides
     template: templates/deployment.yaml
@@ -35,7 +44,7 @@ tests:
           path: spec.template.spec.containers[0].image
           value: gravity/operator:dev
 
-  - it: renders the metrics service
+  - it: renders a metrics service that the ServiceMonitor can select
     template: templates/metrics-service.yaml
     asserts:
       - isKind:
@@ -46,6 +55,19 @@ tests:
       - equal:
           path: spec.ports[0].port
           value: 8081
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: operator
+
+  - it: selects exactly the operator pods
+    template: templates/metrics-service.yaml
+    asserts:
+      - isSubset:
+          path: spec.selector
+          content:
+            app.kubernetes.io/name: gravity
+            app.kubernetes.io/instance: gravity
+            app.kubernetes.io/component: operator
 
   - it: creates a service account by default
     template: templates/serviceaccount.yaml

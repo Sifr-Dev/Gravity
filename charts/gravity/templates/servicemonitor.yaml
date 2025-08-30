@@ -12,7 +12,7 @@ metadata:
 spec:
   selector:
     matchLabels:
-      {{- include "gravity.selectorLabels" . | nindent 6 }}
+      {{- include "gravity.operatorSelectorLabels" . | nindent 6 }}
   endpoints:
     - port: metrics
       path: /metrics
