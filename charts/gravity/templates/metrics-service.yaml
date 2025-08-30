@@ -6,6 +6,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "gravity.labels" . | nindent 4 }}
+    app.kubernetes.io/component: operator
   {{- with .Values.metrics.service.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -13,7 +14,7 @@ metadata:
 spec:
   type: ClusterIP
   selector:
-    {{- include "gravity.selectorLabels" . | nindent 4 }}
+    {{- include "gravity.operatorSelectorLabels" . | nindent 4 }}
   ports:
     - name: metrics
       port: {{ .Values.metrics.port }}
