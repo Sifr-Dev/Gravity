@@ -27,6 +27,7 @@ const (
 	testApp = "sample"
 	imageV1 = "registry.example/gravity/sample-app:1.0.0"
 	imageV2 = "registry.example/gravity/sample-app:2.0.0"
+	imageV3 = "registry.example/gravity/sample-app:3.0.0"
 )
 
 type harness struct {
@@ -687,5 +688,294 @@ func TestUnreadyCandidateRollsBackAtRolloutDeadline(t *testing.T) {
 	}
 	if app.Status.RollbackCount != 1 {
 		t.Fatalf("rollbackCount = %d, want 1", app.Status.RollbackCount)
+	}
+}
+
+func TestCanaryRollbackDisabledHoldsDegraded(t *testing.T) {
+	h := newHealthy(t, newApp(imageV1))
+	h.samples = []metrics.Result{{ErrorRate: 0.9, LatencyP99Ms: 50, Requests: 300}}
+
+	h.updateApp(func(a *gravityv1.GravityApp) {
+		a.Spec.Image = imageV2
+		rollback := false
+		a.Spec.RollbackOnFailure = &rollback
+	})
+	h.reconcile()
+	h.markReady(testApp+"-canary", 1, 1)
+	h.advance(3 * time.Second)
+	h.reconcile() // breach 1
+	h.advance(6 * time.Second)
+	h.reconcile() // breach 2, rollback disabled
+
+	app := h.app()
+	if app.Status.Phase != gravityv1.PhaseDegraded {
+		t.Fatalf("phase = %s, want Degraded (message %q)", app.Status.Phase, app.Status.Message)
+	}
+	if app.Status.RollbackCount != 0 {
+		t.Fatalf("rollbackCount = %d, want 0 while rollback is disabled", app.Status.RollbackCount)
+	}
+	if app.Status.Release == nil || app.Status.Release.ConsecutiveFailures < 2 {
+		t.Fatalf("breaching release should be held in status, got %+v", app.Status.Release)
+	}
+	if !h.hasDeployment(testApp + "-canary") {
+		t.Fatal("canary must stay in place when rollback is disabled")
+	}
+	if imageOf(h.deployment(testApp+"-stable")) != imageV1 {
+		t.Fatalf("stable image changed without a promotion")
+	}
+	if got := conditionStatus(app, gravityv1.ConditionSLOBreached); got != "True" {
+		t.Fatalf("SLOBreached = %q, want True", got)
+	}
+
+	// Re-enabling rollback lets the same breach revert the release.
+	h.updateApp(func(a *gravityv1.GravityApp) {
+		rollback := true
+		a.Spec.RollbackOnFailure = &rollback
+	})
+	h.reconcile()
+	app = h.app()
+	if app.Status.RollbackCount != 1 {
+		t.Fatalf("rollbackCount = %d, want 1 after enabling rollback", app.Status.RollbackCount)
+	}
+	if app.Status.Phase != gravityv1.PhaseDegraded {
+		t.Fatalf("phase = %s, want Degraded", app.Status.Phase)
+	}
+	if h.hasDeployment(testApp + "-canary") {
+		t.Fatal("canary should be removed after the deferred rollback")
+	}
+}
+
+func TestSupersededReleaseStartsFromTheNewSpec(t *testing.T) {
+	h := newHealthy(t, newApp(imageV1))
+
+	h.updateApp(func(a *gravityv1.GravityApp) { a.Spec.Image = imageV2 })
+	h.reconcile() // canary v2 at 25%
+
+	h.updateApp(func(a *gravityv1.GravityApp) { a.Spec.Image = imageV3 })
+	h.reconcile()
+
+	app := h.app()
+	if app.Status.Release == nil || app.Status.Release.Image != imageV3 {
+		t.Fatalf("release = %+v, want the newest image", app.Status.Release)
+	}
+	if got := imageOf(h.deployment(testApp + "-canary")); got != imageV3 {
+		t.Fatalf("canary image = %q, want %q", got, imageV3)
+	}
+	if app.Status.StableImage != imageV1 {
+		t.Fatalf("stableImage = %q, want %q", app.Status.StableImage, imageV1)
+	}
+	if len(app.Status.History) != 1 || app.Status.History[0].Outcome != "superseded" || app.Status.History[0].Image != imageV2 {
+		t.Fatalf("history = %+v, want the abandoned v2 release", app.Status.History)
+	}
+}
+
+func TestHistoryLimitTrimsSupersededReleases(t *testing.T) {
+	app := newApp(imageV1)
+	app.Spec.HistoryLimit = 2
+	h := newHealthy(t, app)
+
+	for _, image := range []string{imageV2, "registry.example/gravity/sample-app:3.0.0", "registry.example/gravity/sample-app:4.0.0"} {
+		h.updateApp(func(a *gravityv1.GravityApp) { a.Spec.Image = image })
+		h.reconcile()
+	}
+	got := h.app()
+	if len(got.Status.History) != 2 {
+		t.Fatalf("history entries = %d, want 2: %+v", len(got.Status.History), got.Status.History)
+	}
+	for _, record := range got.Status.History {
+		if record.Outcome != "superseded" {
+			t.Fatalf("unexpected history outcome: %+v", record)
+		}
+	}
+}
+
+func TestBlueGreenRolloutBudgetRollsBack(t *testing.T) {
+	app := newApp(imageV1)
+	app.Spec.Strategy = gravityv1.StrategyBlueGreen
+	h := newHealthy(t, app)
+
+	h.updateApp(func(a *gravityv1.GravityApp) { a.Spec.Image = imageV2 })
+	h.reconcile()
+	if !h.hasDeployment(testApp + "-green") {
+		t.Fatal("green deployment was not created")
+	}
+
+	// The green pods never become ready; the release budget expires.
+	h.advance(20 * time.Minute)
+	h.reconcile()
+
+	got := h.app()
+	if got.Status.Phase != gravityv1.PhaseDegraded {
+		t.Fatalf("phase = %s, want Degraded (message %q)", got.Status.Phase, got.Status.Message)
+	}
+	mustContain(t, got.Status.LastFailureReason, "rollout budget")
+	if h.hasDeployment(testApp + "-green") {
+		t.Fatal("green deployment should be removed after the rollback")
+	}
+	if got.Status.RollbackCount != 1 {
+		t.Fatalf("rollbackCount = %d, want 1", got.Status.RollbackCount)
+	}
+	var svc corev1.Service
+	if err := h.client.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: testApp}, &svc); err != nil {
+		t.Fatal(err)
+	}
+	if track := svc.Spec.Selector[TrackLabel]; track != gravityv1.TrackStable {
+		t.Fatalf("service selector = %q, want stable after rollback", track)
+	}
+}
+
+func TestDeletionDuringReleaseCleansUpBothTracks(t *testing.T) {
+	h := newHealthy(t, newApp(imageV1))
+	h.updateApp(func(a *gravityv1.GravityApp) { a.Spec.Image = imageV2 })
+	h.reconcile()
+	if !h.hasDeployment(testApp + "-canary") {
+		t.Fatal("canary deployment was not created")
+	}
+
+	if err := h.client.Delete(context.Background(), h.app()); err != nil {
+		t.Fatalf("delete app: %v", err)
+	}
+	h.reconcile()
+
+	for _, name := range []string{testApp + "-stable", testApp + "-canary"} {
+		if h.hasDeployment(name) {
+			t.Fatalf("deployment %s still exists after cleanup", name)
+		}
+	}
+	var svc corev1.Service
+	if err := h.client.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: testApp + "-canary"}, &svc); !apierrors.IsNotFound(err) {
+		t.Fatalf("canary service still exists (err=%v)", err)
+	}
+}
+
+func TestDefaultsAreAppliedWithoutMutatingSpec(t *testing.T) {
+	app := newApp(imageV1)
+	app.Finalizers = nil
+	app.Spec.Replicas = 0
+	app.Spec.Port = 0
+	app.Spec.ServicePort = 0
+	app.Spec.Strategy = ""
+	app.Spec.Canary.Steps = nil
+	app.Spec.SLO = gravityv1.SLOSpec{}
+	app.Spec.HistoryLimit = 0
+	app.Spec.RollbackOnFailure = nil
+
+	h := newHarness(t, app)
+	h.reconcile() // adds the finalizer
+	h.reconcile() // creates the workload
+
+	got := h.app()
+	if got.Spec.Replicas != 0 || got.Spec.Port != 0 {
+		t.Fatalf("controller mutated the stored spec: replicas=%d port=%d", got.Spec.Replicas, got.Spec.Port)
+	}
+	dep := h.deployment(testApp + "-stable")
+	if replicasOf(dep) != 2 {
+		t.Fatalf("default replicas = %d, want 2", replicasOf(dep))
+	}
+	if got := dep.Spec.Template.Spec.Containers[0].Ports[0].ContainerPort; got != 8080 {
+		t.Fatalf("default container port = %d, want 8080", got)
+	}
+	var svc corev1.Service
+	if err := h.client.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: testApp}, &svc); err != nil {
+		t.Fatal(err)
+	}
+	if svc.Spec.Ports[0].Port != 80 {
+		t.Fatalf("default service port = %d, want 80", svc.Spec.Ports[0].Port)
+	}
+
+	h.markReady(testApp+"-stable", 2, 2)
+	h.reconcile()
+	if got := h.app(); got.Status.Phase != gravityv1.PhaseHealthy {
+		t.Fatalf("phase = %s, want Healthy", got.Status.Phase)
+	}
+
+	// The default three-step canary applies to the next image.
+	h.updateApp(func(a *gravityv1.GravityApp) { a.Spec.Image = imageV3 })
+	h.reconcile()
+	if got := h.app(); got.Status.Release == nil || got.Status.Release.TotalSteps != 3 {
+		t.Fatalf("release = %+v, want the three default steps", got.Status.Release)
+	}
+	if got := replicasOf(h.deployment(testApp + "-canary")); got != 1 {
+		t.Fatalf("canary replicas = %d, want 1 of 2 at 25%%", got)
+	}
+}
+
+func TestDeploymentDriftIsConverged(t *testing.T) {
+	h := newHealthy(t, newApp(imageV1))
+
+	// Drift the managed fields: image, env, resources and scrape annotations.
+	var dep appsv1.Deployment
+	if err := h.client.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: testApp + "-stable"}, &dep); err != nil {
+		t.Fatal(err)
+	}
+	dep.Spec.Template.Spec.Containers[0].Image = "rogue:latest"
+	dep.Spec.Template.Spec.Containers[0].Env = nil
+	dep.Spec.Template.Spec.Containers[0].Resources = corev1.ResourceRequirements{}
+	dep.Spec.Template.Annotations = nil
+	dep.Labels = nil
+	if err := h.client.Update(context.Background(), &dep); err != nil {
+		t.Fatal(err)
+	}
+
+	h.updateApp(func(a *gravityv1.GravityApp) {
+		a.Spec.Env = []corev1.EnvVar{{Name: "EXTRA", Value: "1"}}
+		a.Spec.PodAnnotations = map[string]string{"example.com/injected": "true"}
+	})
+	h.reconcile()
+
+	got := h.deployment(testApp + "-stable")
+	container := got.Spec.Template.Spec.Containers[0]
+	if container.Image != imageV1 {
+		t.Fatalf("image = %q, want %q", container.Image, imageV1)
+	}
+	env := map[string]string{}
+	for _, kv := range container.Env {
+		env[kv.Name] = kv.Value
+	}
+	if env["GRAVITY_TRACK"] != gravityv1.TrackStable || env["EXTRA"] != "1" {
+		t.Fatalf("env = %v, want the operator env plus the spec override", env)
+	}
+	if got.Spec.Template.Annotations["prometheus.io/scrape"] != "true" ||
+		got.Spec.Template.Annotations["example.com/injected"] != "true" {
+		t.Fatalf("annotations = %v", got.Spec.Template.Annotations)
+	}
+	if got.Labels[AppLabel] != testApp || got.Labels[ManagedLabel] != "true" {
+		t.Fatalf("labels = %v", got.Labels)
+	}
+}
+
+func TestSplitReplicas(t *testing.T) {
+	for _, total := range []int32{1, 2, 3, 4, 7} {
+		for _, weight := range []int32{0, 1, 25, 50, 99, 100} {
+			stable, candidate := splitReplicas(total, weight)
+			if stable+candidate != total {
+				t.Fatalf("total=%d weight=%d: stable+candidate=%d", total, weight, stable+candidate)
+			}
+			if candidate < 0 || stable < 0 {
+				t.Fatalf("total=%d weight=%d: negative split (%d,%d)", total, weight, stable, candidate)
+			}
+			switch weight {
+			case 0:
+				if candidate != 0 {
+					t.Fatalf("total=%d weight=0: candidate=%d", total, candidate)
+				}
+			case 100:
+				if stable != 0 {
+					t.Fatalf("total=%d weight=100: stable=%d", total, stable)
+				}
+			default:
+				if total == 1 {
+					// A single replica always stays on the stable track so
+					// the Service never loses its only endpoint.
+					if candidate != 0 {
+						t.Fatalf("total=1 weight=%d: candidate=%d, want 0", weight, candidate)
+					}
+					continue
+				}
+				if candidate < 1 || candidate > total-1 {
+					t.Fatalf("total=%d weight=%d: candidate=%d out of range", total, weight, candidate)
+				}
+			}
+		}
 	}
 }
