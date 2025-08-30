@@ -1,0 +1,133 @@
+suite: local observability components
+release:
+  name: gravity
+  namespace: gravity-system
+templates:
+  - templates/local-prometheus.yaml
+  - templates/local-prometheus-config.yaml
+  - templates/otel-collector.yaml
+  - templates/otel-collector-config.yaml
+tests:
+  - it: renders no local components by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders the bundled Prometheus only when enabled
+    template: templates/local-prometheus.yaml
+    set:
+      monitoring.localPrometheus.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 5
+      - isKind:
+          of: ServiceAccount
+        documentIndex: 0
+      - isKind:
+          of: ClusterRole
+        documentIndex: 1
+      - isKind:
+          of: ClusterRoleBinding
+        documentIndex: 2
+      - isKind:
+          of: Deployment
+        documentIndex: 3
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: prometheus
+        documentIndex: 3
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/component"]
+          value: prometheus
+        documentIndex: 3
+      - isKind:
+          of: Service
+        documentIndex: 4
+      - equal:
+          path: spec.ports[0].port
+          value: 9090
+        documentIndex: 4
+
+  - it: configures pod discovery and loads the shared rule file
+    template: templates/local-prometheus-config.yaml
+    set:
+      monitoring.localPrometheus.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ConfigMap
+      - matchRegex:
+          path: data["prometheus.yml"]
+          pattern: "job_name: gravity-workloads"
+      - matchRegex:
+          path: data["prometheus.yml"]
+          pattern: "role: pod"
+      - matchRegex:
+          path: data["gravity-rules.yaml"]
+          pattern: "gravity:slo_error_ratio:rate5m"
+
+  - it: renders the OTel collector only when enabled
+    template: templates/otel-collector.yaml
+    set:
+      otel.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: Deployment
+        documentIndex: 0
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: otel-collector
+        documentIndex: 0
+      - isKind:
+          of: Service
+        documentIndex: 1
+      - equal:
+          path: spec.ports[0].port
+          value: 4317
+        documentIndex: 1
+
+  - it: configures otlp receivers, three pipelines and a Prometheus exporter
+    template: templates/otel-collector-config.yaml
+    set:
+      otel.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: ConfigMap
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: "receivers:\n\\s+otlp:"
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: "pipelines:\n\\s+traces:"
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: "pipelines:\n(?:.*\n)*\\s+logs:"
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: "prometheus:"
+
+  - it: honours a custom OTel collector config
+    template: templates/otel-collector-config.yaml
+    set:
+      otel.enabled: true
+      otel.config: |
+        receivers:
+          otlp:
+            protocols:
+              http: {}
+        exporters:
+          debug: {}
+        service:
+          pipelines:
+            traces:
+              receivers: [otlp]
+              exporters: [debug]
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: "exporters:\n\\s+debug:"

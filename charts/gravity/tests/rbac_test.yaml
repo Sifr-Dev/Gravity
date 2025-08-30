@@ -1,4 +1,7 @@
 suite: RBAC
+release:
+  name: gravity
+  namespace: gravity-system
 templates:
   - templates/rbac.yaml
 tests:
@@ -20,8 +23,19 @@ tests:
             resources: ["gravityapps"]
             verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
         documentIndex: 0
+      - contains:
+          path: rules
+          content:
+            apiGroups: ["gravity.sifr.dev"]
+            resources: ["gravityapps/status"]
+            verbs: ["get", "update", "patch"]
+        documentIndex: 0
       - isKind:
           of: ClusterRoleBinding
+        documentIndex: 1
+      - equal:
+          path: roleRef.name
+          value: gravity-manager
         documentIndex: 1
 
   - it: renders nothing when RBAC creation is disabled

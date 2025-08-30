@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -699,54 +700,110 @@ func greenName(app *gravityv1.GravityApp) string  { return app.Name + "-green" }
 func (r *GravityAppReconciler) ensureDeployment(ctx context.Context, app *gravityv1.GravityApp, spec gravityv1.GravityAppSpec, name, image, track string, replicas int32) (*appsv1.Deployment, error) {
 	desired := deploymentFor(app, spec, name, image, track, replicas)
 
-	var existing appsv1.Deployment
-	err := r.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: name}, &existing)
-	if apierrors.IsNotFound(err) {
-		if err := controllerutil.SetControllerReference(app, desired, r.Scheme); err != nil {
-			return nil, fmt.Errorf("set owner on deployment %s: %w", name, err)
+	var result *appsv1.Deployment
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var existing appsv1.Deployment
+		err := r.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: name}, &existing)
+		if apierrors.IsNotFound(err) {
+			if err := controllerutil.SetControllerReference(app, desired, r.Scheme); err != nil {
+				return fmt.Errorf("set owner on deployment %s: %w", name, err)
+			}
+			if err := r.Create(ctx, desired); err != nil {
+				return fmt.Errorf("create deployment %s: %w", name, err)
+			}
+			r.event(app, corev1.EventTypeNormal, "DeploymentCreated", fmt.Sprintf("created deployment %s for %s", name, image))
+			result = desired
+			return nil
 		}
-		if err := r.Create(ctx, desired); err != nil {
-			return nil, fmt.Errorf("create deployment %s: %w", name, err)
+		if err != nil {
+			return err
 		}
-		r.event(app, corev1.EventTypeNormal, "DeploymentCreated", fmt.Sprintf("created deployment %s for %s", name, image))
-		return desired, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if !metav1.IsControlledBy(&existing, app) {
-		return nil, fmt.Errorf("deployment %s already exists and is not controlled by GravityApp %s", name, app.Name)
-	}
+		if !metav1.IsControlledBy(&existing, app) {
+			return fmt.Errorf("deployment %s already exists and is not controlled by GravityApp %s", name, app.Name)
+		}
 
-	changed := false
-	if existing.Spec.Replicas == nil || *existing.Spec.Replicas != replicas {
-		existing.Spec.Replicas = int32Ptr(replicas)
-		changed = true
-	}
-	if len(existing.Spec.Template.Spec.Containers) == 0 || existing.Spec.Template.Spec.Containers[0].Image != image {
-		existing.Spec.Template.Spec.Containers = desired.Spec.Template.Spec.Containers
-		changed = true
-	}
-	// Keep labels and the scrape annotations converged.
-	if !reflect.DeepEqual(existing.Labels, desired.Labels) {
-		existing.Labels = desired.Labels
-		changed = true
-	}
-	if !reflect.DeepEqual(existing.Spec.Template.Labels, desired.Spec.Template.Labels) {
-		existing.Spec.Template.Labels = desired.Spec.Template.Labels
-		changed = true
-	}
-	if !reflect.DeepEqual(existing.Spec.Template.Annotations, desired.Spec.Template.Annotations) {
-		existing.Spec.Template.Annotations = desired.Spec.Template.Annotations
-		changed = true
-	}
-	if changed {
-		if err := r.Update(ctx, &existing); err != nil {
-			return nil, fmt.Errorf("update deployment %s: %w", name, err)
+		changed := false
+		if existing.Spec.Replicas == nil || *existing.Spec.Replicas != replicas {
+			existing.Spec.Replicas = int32Ptr(replicas)
+			changed = true
 		}
-		r.event(app, corev1.EventTypeNormal, "DeploymentUpdated", fmt.Sprintf("converged deployment %s", name))
+		if len(existing.Spec.Template.Spec.Containers) == 0 {
+			existing.Spec.Template.Spec.Containers = desired.Spec.Template.Spec.Containers
+			changed = true
+		} else if mergeContainer(&existing.Spec.Template.Spec.Containers[0], &desired.Spec.Template.Spec.Containers[0]) {
+			changed = true
+		}
+		// Keep labels and the scrape annotations converged.
+		if !reflect.DeepEqual(existing.Labels, desired.Labels) {
+			existing.Labels = desired.Labels
+			changed = true
+		}
+		if !reflect.DeepEqual(existing.Spec.Template.Labels, desired.Spec.Template.Labels) {
+			existing.Spec.Template.Labels = desired.Spec.Template.Labels
+			changed = true
+		}
+		if !reflect.DeepEqual(existing.Spec.Template.Annotations, desired.Spec.Template.Annotations) {
+			existing.Spec.Template.Annotations = desired.Spec.Template.Annotations
+			changed = true
+		}
+		if changed {
+			if err := r.Update(ctx, &existing); err != nil {
+				return fmt.Errorf("update deployment %s: %w", name, err)
+			}
+			r.event(app, corev1.EventTypeNormal, "DeploymentUpdated", fmt.Sprintf("converged deployment %s", name))
+		}
+		result = &existing
+		return nil
+	})
+	return result, err
+}
+
+// mergeContainer converges the fields Gravity owns onto an existing container.
+// It leaves fields added by the API server or a mutating webhook (extra
+// sidecars, defaulted probe timings) untouched instead of replacing the whole
+// pod template on every reconcile.
+func mergeContainer(existing, desired *corev1.Container) bool {
+	changed := false
+	if existing.Name != desired.Name {
+		existing.Name = desired.Name
+		changed = true
 	}
-	return &existing, nil
+	if existing.Image != desired.Image {
+		existing.Image = desired.Image
+		changed = true
+	}
+	if existing.ImagePullPolicy != desired.ImagePullPolicy {
+		existing.ImagePullPolicy = desired.ImagePullPolicy
+		changed = true
+	}
+	if !reflect.DeepEqual(existing.Ports, desired.Ports) {
+		existing.Ports = desired.Ports
+		changed = true
+	}
+	if !reflect.DeepEqual(existing.Env, desired.Env) {
+		existing.Env = desired.Env
+		changed = true
+	}
+	if !reflect.DeepEqual(existing.Resources, desired.Resources) {
+		existing.Resources = desired.Resources
+		changed = true
+	}
+	if !probeHandlerEqual(existing.ReadinessProbe, desired.ReadinessProbe) {
+		existing.ReadinessProbe = desired.ReadinessProbe
+		changed = true
+	}
+	if !probeHandlerEqual(existing.LivenessProbe, desired.LivenessProbe) {
+		existing.LivenessProbe = desired.LivenessProbe
+		changed = true
+	}
+	return changed
+}
+
+func probeHandlerEqual(existing, desired *corev1.Probe) bool {
+	if existing == nil || desired == nil {
+		return existing == nil && desired == nil
+	}
+	return reflect.DeepEqual(existing.HTTPGet, desired.HTTPGet)
 }
 
 func deploymentFor(app *gravityv1.GravityApp, spec gravityv1.GravityAppSpec, name, image, track string, replicas int32) *appsv1.Deployment {
