@@ -25,12 +25,16 @@ helm.sh/chart: {{ include "gravity.chart" . }}
 {{ include "gravity.selectorLabels" . }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-app.kubernetes.io/component: operator
 {{- end }}
 
 {{- define "gravity.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "gravity.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{- define "gravity.operatorSelectorLabels" -}}
+{{ include "gravity.selectorLabels" . }}
+app.kubernetes.io/component: operator
 {{- end }}
 
 {{- define "gravity.serviceAccountName" -}}
