@@ -13,7 +13,9 @@ data:
       scrape_interval: {{ .Values.monitoring.localPrometheus.scrapeInterval }}
       evaluation_interval: {{ .Values.monitoring.localPrometheus.evaluationInterval }}
     rule_files:
-      - /etc/prometheus/rules/gravity-rules.yaml
+      # The ConfigMap is mounted at /etc/prometheus, so the rule file is a
+      # sibling of prometheus.yml rather than a subdirectory.
+      - /etc/prometheus/gravity-rules.yaml
     scrape_configs:
       - job_name: gravity-workloads
         kubernetes_sd_configs:
