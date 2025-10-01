@@ -36,7 +36,14 @@ func main() {
 		log.Fatal("qps and concurrency must be positive")
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	// Keep-alive would pin each worker to one endpoint and starve newly
+	// created canary pods of traffic, so every request opens a new
+	// connection. This is what makes the replica-ratio split observable.
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		MaxIdleConns:      0,
+	}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
 	var c counters
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
