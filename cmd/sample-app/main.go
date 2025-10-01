@@ -97,12 +97,12 @@ func main() {
 	a.requests = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "gravity_http_requests_total",
 		Help: "HTTP requests handled by the sample app.",
-	}, []string{"app", "namespace", "track", "code"})
+	}, []string{"gravity_app", "namespace", "track", "code"})
 	a.durations = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "gravity_http_request_duration_seconds",
 		Help:    "HTTP request latency in seconds.",
 		Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5},
-	}, []string{"app", "namespace", "track", "code"})
+	}, []string{"gravity_app", "namespace", "track", "code"})
 	registry.MustRegister(a.requests, a.durations)
 
 	mux := http.NewServeMux()
