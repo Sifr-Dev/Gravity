@@ -25,7 +25,7 @@ kubectl -n "$NAMESPACE" get deploy,svc,pods -l "gravity.sifr.dev/app=$APP"
 
 section "2. promote sample-app:2.0.0 through the canary steps"
 kubectl -n "$NAMESPACE" patch gravityapp "$APP" --type=merge -p '{"spec":{"image":"gravity/sample-app:2.0.0"}}'
-sleep 3
+kubectl -n "$NAMESPACE" wait --for=jsonpath='{.status.targetImage}'=gravity/sample-app:2.0.0 gravityapp/"$APP" --timeout=60s
 kubectl -n "$NAMESPACE" get gravityapp "$APP" -o wide
 kubectl -n "$NAMESPACE" wait --for=condition=Progressing=false gravityapp/"$APP" --timeout=300s
 kubectl -n "$NAMESPACE" get gravityapp "$APP" -o jsonpath='{.status.phase}{"\n"}{.status.message}{"\n"}{.status.lastAnalysis.message}{"\n"}'
@@ -33,7 +33,7 @@ kubectl -n "$NAMESPACE" get gravityapp "$APP" -o wide
 
 section "3. roll out the faulty build sample-app:3.0.0 (90% 5xx, 700ms)"
 kubectl -n "$NAMESPACE" patch gravityapp "$APP" --type=merge -p '{"spec":{"image":"gravity/sample-app:3.0.0"}}'
-sleep 5
+kubectl -n "$NAMESPACE" wait --for=jsonpath='{.status.targetImage}'=gravity/sample-app:3.0.0 gravityapp/"$APP" --timeout=60s
 kubectl -n "$NAMESPACE" get gravityapp "$APP" -o wide
 kubectl -n "$NAMESPACE" get pods -l "gravity.sifr.dev/app=$APP" -o wide
 
@@ -49,4 +49,15 @@ section "6. release events"
 kubectl -n "$NAMESPACE" get events --field-selector involvedObject.kind=GravityApp --sort-by=.lastTimestamp | tail -30
 
 section "7. operator log"
-kubectl -n gravity-system logs deploy/gravity --tail=80
+kubectl -n gravity-system logs deploy/gravity --tail=40
+
+section "8. Prometheus evidence for the breached canary"
+echo "Peak canary error ratio and p99 during the failed release:"
+kubectl -n gravity-system exec deploy/gravity-prometheus -- promtool query instant http://127.0.0.1:9090 \
+  'max_over_time((sum(rate(gravity_http_requests_total{track="canary",code=~"5.."}[20s])) / clamp_min(sum(rate(gravity_http_requests_total{track="canary"}[20s])), 0.001))[10m:5s])'
+kubectl -n gravity-system exec deploy/gravity-prometheus -- promtool query instant http://127.0.0.1:9090 \
+  'max_over_time((histogram_quantile(0.99, sum by (le) (rate(gravity_http_request_duration_seconds_bucket{track="canary"}[20s]))))[10m:5s])'
+echo "Peak stable error ratio over the same window (should stay near zero):"
+kubectl -n gravity-system exec deploy/gravity-prometheus -- promtool query instant http://127.0.0.1:9090 \
+  'max_over_time((sum(rate(gravity_http_requests_total{track="stable",code=~"5.."}[20s])) / clamp_min(sum(rate(gravity_http_requests_total{track="stable"}[20s])), 0.001))[10m:5s])'
+
