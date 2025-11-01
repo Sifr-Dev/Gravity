@@ -15,5 +15,6 @@
   "status": "active",
   "primary_language": "Go",
   "license": "MIT",
-  "test_count": 24
+  "test_count": 26,
+  "author": "Mohamed Salahi"
 }

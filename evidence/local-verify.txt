@@ -1,0 +1,58 @@
+
+============================================================
+==> go build ./...
+============================================================
+
+============================================================
+==> go vet ./...
+============================================================
+
+============================================================
+==> go test ./... -count=1
+============================================================
+?   	github.com/Sifr-Dev/Gravity/api/v1alpha1	[no test files]
+?   	github.com/Sifr-Dev/Gravity/cmd/loadgen	[no test files]
+?   	github.com/Sifr-Dev/Gravity/cmd/operator	[no test files]
+?   	github.com/Sifr-Dev/Gravity/cmd/sample-app	[no test files]
+ok  	github.com/Sifr-Dev/Gravity/internal/controller	0.094s
+ok  	github.com/Sifr-Dev/Gravity/internal/metrics	0.010s
+ok  	github.com/Sifr-Dev/Gravity/internal/otlpexport	0.007s
+ok  	github.com/Sifr-Dev/Gravity/internal/slo	0.003s
+
+============================================================
+==> gofmt -l .
+============================================================
+
+============================================================
+==> helm lint charts/gravity
+============================================================
+==> Linting charts/gravity
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+
+============================================================
+==> ./scripts/check-chart.sh
+============================================================
+==> helm lint
+==> Linting charts/gravity
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+==> render: defaults
+==> render: every optional component
+==> render: production alert thresholds
+chart checks passed: 6 default objects, 18 objects with all components
+
+============================================================
+==> terraform -chdir=terraform fmt -check -recursive
+============================================================
+terraform init has not completed; run 'terraform -chdir=terraform init -backend=false'
+
+============================================================
+==> python3 scripts/validate-manifests.py
+============================================================
+validated 8 YAML files, dashboard (9 panels), rules (4 alerts), collector config
+promtool unavailable; skipping Prometheus rule syntax check
+
+one or more checks failed

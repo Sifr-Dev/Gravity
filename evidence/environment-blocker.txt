@@ -1,0 +1,44 @@
+# Re-verification of the cluster deployment on 2025-01-06
+
+The kind cluster and the rollback demo were previously captured on 2025-01-06
+(see cluster-info.txt, deploy.txt, demo.txt). An attempt to re-run the deploy
+on 2025-01-06 is blocked by the host kernel/module mismatch below, so the
+current deployment state is NOT VERIFIED on this machine.
+
+$ uname -r
+7.3.4-zen2-2-zen
+
+$ ls /lib/modules
+7.3.6-zen1-1-zen
+
+$ sudo modprobe tun
+modprobe: FATAL: Module tun not found in directory /lib/modules/7.3.4-zen2-2-zen
+
+$ ls -l /dev/net/tun
+crw-rw-rw- 1 root root 10, 200 Nov 29 13:43 /dev/net/tun
+
+$ python3 -c 'open("/dev/net/tun","rw")'
+OSError: [Errno 19] No such device
+
+$ ip tuntap add dev tuntest0 mode tap
+open: No such device
+
+$ podman start gravity-control-plane
+setting up Pasta: pasta failed with exit code 1:
+Failed to open() /dev/net/tun: No such device
+Failed to set up tap device in namespace
+
+$ docker info
+Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?
+
+# Cause
+#   The running kernel is 7.3.4-zen2-2-zen but /lib/modules only ships
+#   7.3.6-zen1-1-zen (a kernel upgrade landed without a reboot). CONFIG_TUN,
+#   CONFIG_VETH and CONFIG_BRIDGE are all =m in /proc/config.gz and cannot be
+#   loaded, so no container network namespace can be created: rootless podman
+#   (pasta), rootful docker (veth) and kind all fail before starting.
+#
+# Resolution
+#   Reboot into the installed 7.3.6 kernel (or install modules matching the
+#   running kernel), then re-run:
+#     ./scripts/kind-up.sh && ./scripts/deploy-local.sh && ./scripts/demo.sh
