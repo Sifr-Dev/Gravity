@@ -130,28 +130,93 @@ kubectl get gapp sample -o jsonpath='{.status.phase}{"\n"}{.status.lastFailureRe
 ## Verification
 
 Commands run on this machine (Arch Linux, kernel 7.3.4, Go 1.27.4, Helm 4.3.2,
-Terraform 1.17.2, kind 0.33.0, kubectl 1.37.3):
+Terraform 1.17.2, kind 0.33.0, kubectl 1.37.3, Kubernetes v1.37.0):
 
 | Check | Command | Observed result |
 |---|---|---|
 | Format | `gofmt -l .` | no output |
 | Vet | `go vet ./...` | pass |
 | Build | `go build ./...` | pass |
-| Unit tests | `go test ./... -count=1` | 4 packages ok; 18 test functions, 24 cases |
+| Unit tests | `go test ./... -count=1` | 4 packages ok; 26 test functions, 32 cases |
+| Race detector | `go test ./... -race -count=1` | 4 packages ok |
 | Chart lint | `helm lint charts/gravity` | 1 chart linted, 0 failed |
-| Chart render | `helm template gravity charts/gravity --include-crds` | pass |
-| Chart assertions | `./scripts/check-chart.sh` | 6 default objects, 18 objects with every component |
+| Chart render | `helm template gravity charts/gravity --include-crds` | 6 objects; 18 with every component |
+| Chart assertions | `./scripts/check-chart.sh` | passed: 17 helm-unittest cases, 3 render modes |
+| Chart unit tests | `helm unittest charts/gravity` | 4 suites, 17 tests passed |
 | Terraform format | `terraform -chdir=terraform fmt -check -recursive` | pass |
 | Terraform validate | `terraform -chdir=terraform validate` | pass |
 | Manifests | `python3 scripts/validate-manifests.py` | 8 YAML files, 9 dashboard panels, 4 alerts |
-| Prometheus rules | `promtool check rules observability/prometheus/rules.yaml` | pass |
-| Cluster deploy | `./scripts/deploy-local.sh` | see `evidence/` |
-| SLO rollback | `./scripts/demo.sh` | see `evidence/` |
+| Prometheus rules | `promtool check rules observability/prometheus/rules.yaml` | SUCCESS: 6 rules found |
+| Prometheus config | `promtool check config` on the chart-rendered `prometheus.yml` | valid, 1 rule file, 6 rules |
+| Dashboard queries | every panel expression evaluated on Prometheus 2.55.1 | 8/8 parsed, 0 errors |
+| OTel collector | `otelcol-contrib validate` on the standalone and rendered configs | both valid (v0.111.0) |
+| Cluster deploy | `./scripts/deploy-local.sh` | kind v1.37.0, operator 1/1, app Healthy 4/4 |
+| Canary promotion | `./scripts/demo.sh` | 1.0.0 → 2.0.0 through 25/50/100% steps |
+| SLO rollback | `./scripts/demo.sh` | 3.0.0 rolled back at 84.2% errors / 995 ms p99 |
 
-The deployment evidence is captured verbatim in [`evidence/`](evidence/).
-Unit tests use the controller-runtime fake client; the Deployment status is
-simulated by the test harness, so the state machine is exercised but no real
-kubelet runs in the unit tests.
+Raw output lives in [`evidence/`](evidence/):
+`local-verify.txt` (toolchain checks), `cluster-info.txt` (cluster and
+operator), `deploy.txt` (Helm install and first rollout), `demo.txt` (canary
+promotion, forced SLO breach, rollback, Prometheus measurements).
+
+### Deployment evidence
+
+> **Status:** the cluster run below was captured on 2025-01-06, before a host
+> kernel upgrade. Re-running the deployment on 2025-01-06 was **not possible**:
+> the machine boots `7.3.4-zen2-2-zen` while `/lib/modules` only contains
+> modules for `7.3.6-zen1-1-zen`, so `tun`, `veth` and `bridge` cannot be
+> loaded and every container runtime fails to create a network namespace
+> (`pasta failed ... /dev/net/tun: No such device`). Deployment is therefore
+> **NOT VERIFIED on the current host**; the transcript and the fix are in
+> [`evidence/environment-blocker.txt`](evidence/environment-blocker.txt). All
+> non-cluster checks (build, tests, chart, Terraform, Prometheus, OTel) were
+> re-run and pass on this host.
+
+The cluster was created with `kind` using Docker 27.5.1 and the
+`kindest/node:v1.37.0` image. The operator ran as a single replica.
+
+Healthy rollout of the first version:
+
+```
+NAME     PHASE     STABLE                     TARGET   WEIGHT   ROLLBACKS   AGE
+sample   Healthy   gravity/sample-app:1.0.0                                 4s
+deployment.apps/sample-stable   4/4   4   4
+```
+
+Promotion to `2.0.0` (step 1 gate: `within SLO ... p99 5.0ms ... over 192
+requests`, step 2 gate over 380 requests, then `ReleasePromoted`):
+
+```
+sample   Healthy   gravity/sample-app:2.0.0                                 90s
+sample-stable   4/4   4   4
+```
+
+Rollout of the faulty `3.0.0` build and the resulting rollback:
+
+```
+phase: Degraded
+stableImage: gravity/sample-app:2.0.0
+rollbackCount: 1
+lastAnalysis:
+  errorRate: 0.8421052631578947
+  latencyP99Ms: 995.0000000000001
+  requests: 45.1098
+  track: canary
+  passed: false
+lastFailureReason: 'SLO breach: error rate 0.8421 exceeds threshold 0.1000; p99
+  latency 995.0ms exceeds threshold 400.0ms'
+conditions:
+- type: SLOBreached   status: "True"  reason: AnalysisFailed
+- type: RolledBack    status: "True"  reason: AutomaticRollback
+history:
+- image: gravity/sample-app:3.0.0  outcome: rolledBack
+- image: gravity/sample-app:2.0.0  outcome: promoted
+```
+
+Peak canary measurements from the in-cluster Prometheus over the failed
+release: error ratio `0.8421`, p99 `0.995s`; no stable 5xx series was observed.
+The canary Deployment was removed and the Service returned to four `2.0.0`
+pods.
 
 ## Repository map
 

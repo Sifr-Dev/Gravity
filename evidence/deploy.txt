@@ -1,0 +1,55 @@
+==> loading images into kind cluster 'gravity'
+Image: "gravity/operator:0.1.0" with ID "sha256:688a38b576241726782d7626c53fbaf503304b8a1dad73310045673848e3ef71" found to be already present on all nodes.
+Image: "gravity/sample-app:1.0.0" with ID "sha256:1d2f2fef588a86ced9500e81d5e3ff8b992fe6b01b640a5433b36b0dc38a69ef" found to be already present on all nodes.
+Image: "gravity/sample-app:2.0.0" with ID "sha256:1d2f2fef588a86ced9500e81d5e3ff8b992fe6b01b640a5433b36b0dc38a69ef" found to be already present on all nodes.
+Image: "gravity/sample-app:3.0.0" with ID "sha256:847b91fdc94e6683d2e4fe10e31aef2a17c4b285b85dfe3ee5202b3de3278203" found to be already present on all nodes.
+Image: "gravity/loadgen:0.1.0" with ID "sha256:902b47f0a2da6c354cdaa6ffc6596947e7e8c8cbcbf715f09a59610c6244c790" found to be already present on all nodes.
+==> installing chart
+Release "gravity" does not exist. Installing it now.
+NAME: gravity
+LAST DEPLOYED: Sat Nov 28 22:29:21 2026
+NAMESPACE: gravity-system
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+Gravity operator is installed.
+
+Create a GravityApp to deploy a workload:
+
+  kubectl apply -f https://raw.githubusercontent.com/Sifr-Dev/Gravity/main/examples/sample-app/app.yaml
+
+or inline:
+
+  cat <<'EOF' | kubectl apply -f -
+  apiVersion: gravity.sifr.dev/v1alpha1
+  kind: GravityApp
+  metadata:
+    name: sample
+  spec:
+    image: ghcr.io/sifr-dev/gravity-sample-app:1.0.0
+    replicas: 4
+  EOF
+
+Watch the rollout and its SLO gates:
+
+  kubectl get gravityapps
+  kubectl get gapp sample -o jsonpath='{.status.phase}{"\n"}{.status.message}{"\n"}'
+  kubectl describe gapp sample
+
+The operator is cluster-scoped. Metrics are exposed at
+gravity-metrics.gravity-system.svc:8081/metrics.
+
+A local Prometheus is running at gravity-prometheus.gravity-system.svc:9090.
+Point GravityApps at it with:
+
+  spec:
+    slo:
+      endpoint: http://gravity-prometheus.gravity-system.svc:9090
+==> deploying demo workload
+deployment.apps/loadgen unchanged
+gravityapp.gravity.sifr.dev/sample configured
+gravityapp.gravity.sifr.dev/sample condition met
+NAME     PHASE         STABLE                     TARGET                     WEIGHT   ROLLBACKS   AGE
+sample   Progressing   gravity/sample-app:2.0.0   gravity/sample-app:1.0.0   25       1           7m4s
