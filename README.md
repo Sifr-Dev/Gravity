@@ -161,18 +161,20 @@ promotion, forced SLO breach, rollback, Prometheus measurements).
 
 ### Deployment evidence
 
-> **Status:** the cluster run below was captured on 2025-01-06, before a host
-> kernel upgrade. Re-running the deployment on 2025-01-06 was **not possible**:
-> the machine boots `7.3.4-zen2-2-zen` while `/lib/modules` only contains
-> modules for `7.3.6-zen1-1-zen`, so `tun`, `veth` and `bridge` cannot be
-> loaded and every container runtime fails to create a network namespace
-> (`pasta failed ... /dev/net/tun: No such device`). Deployment is therefore
-> **NOT VERIFIED on the current host**; the transcript and the fix are in
-> [`evidence/environment-blocker.txt`](evidence/environment-blocker.txt). All
-> non-cluster checks (build, tests, chart, Terraform, Prometheus, OTel) were
-> re-run and pass on this host.
+> **Status:** deployment is **VERIFIED on the current host** after the system
+> upgrade. The earlier kernel/module mismatch was resolved by rebooting into
+> `7.3.6-zen1-1-zen`; the transcript of the old blocker is kept in
+> [`evidence/environment-blocker.txt`](evidence/environment-blocker.txt).
+> On 2025-01-06, with Docker 29.10.1, kind and kubectl installed, the images
+> were rebuilt, loaded into the `kind-gravity` cluster, the chart installed,
+> the sample workload deployed, and `./scripts/demo.sh` captured a real
+> 2.0.0 promotion followed by an SLO-gated rollback of the faulty 3.0.0.
+> The verbatim transcript is
+> [`evidence/deploy-verified.txt`](evidence/deploy-verified.txt): rollback
+> condition `RolledBack`, 2 rollbacks, and peak canary error ratio 0.876 /
+> p99 0.995 from Prometheus. All non-cluster checks also pass on this host.
 
-The cluster was created with `kind` using Docker 27.5.1 and the
+The cluster was created with `kind` using Docker 29.10.1 and the
 `kindest/node:v1.37.0` image. The operator ran as a single replica.
 
 Healthy rollout of the first version:
