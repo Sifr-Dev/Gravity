@@ -1,5 +1,9 @@
 # Gravity
 
+<img src="assets/negative-mark.svg" alt="Negative" width="64" height="64">
+
+**English** | [العربية](README.ar.md)
+
 SLO-gated progressive delivery for Kubernetes: a Go operator that rolls a stateless web workload through canary or blue/green steps and rolls it back automatically when error rate or latency breaches its gates.
 
 [![CI](https://github.com/Sifr-Dev/Gravity/actions/workflows/ci.yml/badge.svg)](https://github.com/Sifr-Dev/Gravity/actions/workflows/ci.yml)
