@@ -1,14 +1,22 @@
 # Gravity
 
-<img src="assets/negative-mark.svg" alt="Negative" width="64" height="64">
-
 **English** | [العربية](README.ar.md)
 
-SLO-gated progressive delivery for Kubernetes: a Go operator that rolls a stateless web workload through canary or blue/green steps and rolls it back automatically when error rate or latency breaches its gates.
+A Kubernetes operator that rolls out a web app step by step and rolls it back on
+its own if the error rate or latency gets worse. You declare a `GravityApp`
+(image, replicas, traffic steps, SLO limits). Gravity creates the Deployments and
+Services, moves the canary forward, checks Prometheus before every step, and
+returns to the last good image when a limit is breached.
 
 [![CI](https://github.com/Sifr-Dev/Gravity/actions/workflows/ci.yml/badge.svg)](https://github.com/Sifr-Dev/Gravity/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+Needs a Kubernetes cluster and Prometheus. The quick start uses Docker or Podman,
+kind, kubectl, Helm 3.14+ and Go 1.23+.
+
+Canary traffic is split by replica ratio behind one Service, so weights are
+approximate. No service mesh. Prometheus is the only metrics source.
 
 ## What it is
 
@@ -25,6 +33,18 @@ Prometheus Operator monitors, a local Prometheus and an OpenTelemetry
 collector), a Terraform module that provisions a kind cluster and the Helm
 release, SLO burn-rate alerts, a Grafana dashboard and a demo workload with a
 fault-injection endpoint.
+
+## Install
+
+For a real cluster, install the chart:
+
+```sh
+helm install gravity ./charts/gravity
+```
+
+Try it locally with the kind flow below. The demo (`./scripts/demo.sh`) promotes
+version 2.0.0 and then rolls out a deliberately faulty 3.0.0 that Gravity rolls
+back.
 
 ## Current capabilities
 
@@ -133,10 +153,7 @@ kubectl get gapp sample -o jsonpath='{.status.phase}{"\n"}{.status.lastFailureRe
 
 ## Verification
 
-Commands run on this machine (Arch Linux, kernel 7.3.4, Go 1.27.4, Helm 4.3.2,
-Terraform 1.17.2, kind 0.33.0, kubectl 1.37.3, Kubernetes v1.37.0):
-
-| Check | Command | Observed result |
+| Check | Command | Result |
 |---|---|---|
 | Format | `gofmt -l .` | no output |
 | Vet | `go vet ./...` | pass |
@@ -165,21 +182,15 @@ promotion, forced SLO breach, rollback, Prometheus measurements).
 
 ### Deployment evidence
 
-> **Status:** deployment is **VERIFIED on the current host** after the system
-> upgrade. The earlier kernel/module mismatch was resolved by rebooting into
-> `7.3.6-zen1-1-zen`; the transcript of the old blocker is kept in
-> [`evidence/environment-blocker.txt`](evidence/environment-blocker.txt).
-> On 2025-01-06, with Docker 29.10.1, kind and kubectl installed, the images
-> were rebuilt, loaded into the `kind-gravity` cluster, the chart installed,
-> the sample workload deployed, and `./scripts/demo.sh` captured a real
-> 2.0.0 promotion followed by an SLO-gated rollback of the faulty 3.0.0.
-> The verbatim transcript is
-> [`evidence/deploy-verified.txt`](evidence/deploy-verified.txt): rollback
-> condition `RolledBack`, 2 rollbacks, and peak canary error ratio 0.876 /
-> p99 0.995 from Prometheus. All non-cluster checks also pass on this host.
+The transcript is in
+[`evidence/deploy-verified.txt`](evidence/deploy-verified.txt): a 2.0.0
+promotion through the 25/50/100% steps, then a real SLO-gated rollback of the
+faulty 3.0.0, with rollback condition `RolledBack` and peak canary error ratio
+0.876 / p99 0.995 from Prometheus. The other checks above also run outside the
+cluster.
 
-The cluster was created with `kind` using Docker 29.10.1 and the
-`kindest/node:v1.37.0` image. The operator ran as a single replica.
+The cluster was created with `kind` and the `kindest/node:v1.37.0` image. The
+operator ran as a single replica.
 
 Healthy rollout of the first version:
 
@@ -294,7 +305,7 @@ counter. The queries are overridable per app through `spec.slo.queries`.
   image are deliberately unauthenticated test aids. Never expose them.
 - **No PodDisruptionBudget, HPA or network policy** is created for workloads.
 
-## Roadmap (NOT IMPLEMENTED)
+## What it does not do
 
 - Exact traffic splitting through a lightweight router or Gateway API.
 - Stable-vs-canary comparative analysis and multi-window burn-rate gating.
