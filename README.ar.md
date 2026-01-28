@@ -6,7 +6,7 @@
 
 مشغّل (operator) لـ Kubernetes ينشر تطبيق ويب خطوة بخطوة ويتراجع عنه تلقائيًا إذا
 ساء معدل الأخطاء أو زمن الاستجابة. تعلن مورد `GravityApp` (الصورة وعدد النسخ
-وخطوات حركة المرور وحدود SLO). ينشئ Gravity الـ Deployments والخدمات، ويقدّم
+وخطوات حركة المرور وحدود SLO). ينشئ Gravity عمليات النشر (Deployments) والخدمات، ويقدّم
 النسخة التجريبية (canary)، ويفحص Prometheus قبل كل خطوة، ويعود إلى آخر صورة
 سليمة عند تجاوز أي حد.
 
@@ -24,12 +24,12 @@
 
 Gravity مشغّل Kubernetes مبني بـ controller-runtime. مورد مخصّص `GravityApp`
 يسمّي صورة وعدد نسخ وخطوات مرور وعتبات SLO يجب أن تصمد. فينشئ المشغّل عمليات
-النشر (Deployments) والخدمات (Services)، ويقدّم خطوة canary خطوةً خطوة، ويستعلم
+النشر (Deployments) والخدمات (Services)، ويقدّم خطوة canary خطوة بخطوة، ويستعلم
 Prometheus قبل كل ترقية، ويعود إلى آخر صورة سليمة معروفة عندما تفشل البوابات.
 ولا تُكتب الحالة إلا من الحالة الملاحَظة: فالإصدار لا يُبلَّغ `Healthy` قبل أن
 تعمل كل حاوية على الصورة الجديدة.
 
-يشحن المستودع الـ CRD، والمشغّل، ومخطط Helm (مع مراقبات Prometheus Operator
+يشحن المستودع مورد CRD، والمشغّل، ومخطط Helm (مع مراقبات Prometheus Operator
 الاختيارية، وPrometheus محلي، وجامع OpenTelemetry)، ووحدة Terraform تُهيّئ عنقود
 kind وإصدار Helm، وتنبيهات معدّل حرق SLO، ولوحة Grafana، وحمولة عرض مع نقطة
 نهاية لحقن الأعطال.
@@ -38,55 +38,55 @@ kind وإصدار Helm، وتنبيهات معدّل حرق SLO، ولوحة Gra
 
 مُنفَّذ ومُختبَر في هذا المستودع:
 
-- **`GravityApp` CRD** — مواصفة للصورة، والنسخ، وخطوات canary، وبوابات SLO،
+- **`GravityApp` CRD**: مواصفة للصورة، والنسخ، وخطوات canary، وبوابات SLO،
   وسياسة التراجع؛ وحالة فيها `phase` و`observedGeneration` والشروط وتقدّم الإصدار
   وتحليل كل إصدار والتاريخ وعدد التراجعات. راجع
   `charts/gravity/crds/gravityapp-crd.yaml` و`api/v1alpha1/gravityapp_types.go`.
-- **مواءمة عمليات النشر والخدمات** — حمولات مستقرة ومرشَّحة مع فحوص الجاهزية
+- **مواءمة عمليات النشر والخدمات**: حمولات مستقرة ومرشَّحة مع فحوص الجاهزية
   والحياة، وتعليقات كشط Prometheus، وتسميات مميّزة لكل مسار، ومراجع مالك.
   راجع `internal/controller/gravityapp_controller.go`.
-- **تقدّم canary** — خطوات عند 25/50/100% مع زمن مكوث قابل للضبط، وتقسيم مرور
+- **تقدّم canary**: خطوات عند 25/50/100% مع زمن مكوث قابل للضبط، وتقسيم مرور
   بنسبة النسخ، وتحليل Prometheus لكل خطوة.
-- **تقدّم blue/green** — عملية نشر خضراء بالحجم الكامل، ثم تبديل محدَّد بمحدِّد
+- **تقدّم blue/green**: عملية نشر خضراء بالحجم الكامل، ثم تبديل محدَّد بمحدِّد
   خدمة مُقيَّد بـ SLO، ثم ترقية عملية النشر المستقرة.
-- **تقييم SLO** — بوابات معدّل الأخطاء وزمن استجابة p99 تُستعلم من HTTP API الخاص
+- **تقييم SLO**: بوابات معدّل الأخطاء وزمن استجابة p99 تُستعلم من HTTP API الخاص
   بـ Prometheus، مع `minRequests` (غير حاسم تحت العتبة)، و`failureLimit` تجاوزات
   متتالية، ومهلة تحليل محدودة.
-- **تراجع تلقائي** — يُحذف المرشَّح، ويعود المرور إلى النسخة المستقرة، ويُستعاد
+- **تراجع تلقائي**: يُحذف المرشَّح، ويعود المرور إلى النسخة المستقرة، ويُستعاد
   محدِّد الخدمة في blue/green، وتُسجَّل الصورة الفاشلة حتى لا يُعاد تجربتها إلى أن
   تتغيّر المواصفة.
-- **فشل مغلق عند انقطاع الملاحظة** — خطأ Prometheus لا يرقّي إصدارًا أبدًا؛ ويبقى
+- **فشل مغلق عند انقطاع الملاحظة**: خطأ Prometheus لا يرقّي إصدارًا أبدًا؛ ويبقى
   الإصدار موقوفًا حتى موعد التحليل، ثم يتراجع.
-- **حالة صادقة** — شروط `Available` و`Progressing` و`SLOBreached` و`RolledBack`؛
+- **حالة صادقة**: شروط `Available` و`Progressing` و`SLOBreached` و`RolledBack`؛
   وطور الإصدار وخطوته؛ وآخر عيّنة بالقيم المقيسة؛ وتاريخ مراجعات بنتائج `promoted`
   / `rolledBack`.
-- **مخطط Helm** — CRD، وRBAC، وعملية نشر المشغّل، وخدمة المقاييس، وServiceMonitor،
+- **مخطط Helm**: CRD، وRBAC، وعملية نشر المشغّل، وخدمة المقاييس، وServiceMonitor،
   وPodMonitor، وPrometheusRule، وPrometheus محلي بنسخة واحدة، وجامع
   OpenTelemetry. واختبارات المخطط في `scripts/check-chart.sh` (قائمة على assert)
   و`charts/gravity/tests/` (أجنحة helm-unittest).
-- **وحدة Terraform** — عنقود kind، ومساحة أسماء، وإصدار Helm، وتحميل الصور. راجع
+- **وحدة Terraform**: عنقود kind، ومساحة أسماء، وإصدار Helm، وتحميل الصور. راجع
   `terraform/`.
-- **أصول الملاحظة** — قواعد تسجيل، وأربعة تنبيهات، ولوحة Grafana بتسع لوحات، وخط
+- **أصول الملاحظة**: قواعد تسجيل، وأربعة تنبيهات، ولوحة Grafana بتسع لوحات، وخط
   أنابيب جامع للآثار والمقاييس والسجلات.
-- **حمولة عرض** — خدمة Go HTTP مُجهَّزة بمقاييس Prometheus، وتصدير آثار OTLP/HTTP،
+- **حمولة عرض**: خدمة Go HTTP مُجهَّزة بمقاييس Prometheus، وتصدير آثار OTLP/HTTP،
   ونقطة `/inject` للحقن، مع مولّد حمل يستخدمه عرض التراجع.
 
 ## البنية
 
 ```mermaid
 flowchart LR
-    user[Engineer] -->|kubectl apply GravityApp| api[Kubernetes API]
-    api -->|watch| op[Gravity operator]
-    op -->|create / update| stable[Deployment app-stable]
-    op -->|create / update| candidate[Deployment app-canary or app-green]
-    op -->|selector / replica ratio| svc[Service app]
+    user[مهندس] -->|kubectl apply GravityApp| api[واجهة Kubernetes]
+    api -->|watch| op[مشغّل Gravity]
+    op -->|create / update| stable[النشر app-stable]
+    op -->|create / update| candidate[النشر app-canary أو app-green]
+    op -->|selector / replica ratio| svc[الخدمة app]
     svc --> load[loadgen]
     stable -->|/metrics| prom[(Prometheus)]
     candidate -->|/metrics| prom
-    op -->|PromQL: error rate, p99| prom
-    op -->|status subresource| api
-    stable -->|OTLP/HTTP traces| otel[OTel Collector]
-    candidate -->|OTLP/HTTP traces| otel
+    op -->|PromQL: معدّل الأخطاء، p99| prom
+    op -->|مورد الحالة الفرعي| api
+    stable -->|آثار OTLP/HTTP| otel[جامع OTel]
+    candidate -->|آثار OTLP/HTTP| otel
 ```
 
 حلقة المواءمة، لكل إصدار:
@@ -227,20 +227,20 @@ history:
 ## خريطة المستودع
 
 ```text
-api/v1alpha1/                 GravityApp types and deepcopy
-cmd/operator/                 manager entrypoint
-cmd/sample-app/               instrumented demo workload with fault injection
-cmd/loadgen/                  fixed-rate HTTP load generator
-internal/controller/          reconcile, canary/blue-green state machine, rollback
-internal/metrics/             Prometheus HTTP API client and query templates
-internal/slo/                 pure SLO gate evaluation
-internal/otlpexport/          OTLP/HTTP JSON span exporter
-charts/gravity/               Helm chart: CRD, RBAC, operator, monitoring, OTel
-observability/                Prometheus rules, Grafana dashboard, collector config
-terraform/                    kind + namespace + Helm release module
-examples/sample-app/          GravityApp and loadgen manifests
-scripts/                      build, deploy, demo and verification scripts
-evidence/                     real command output from the local cluster
+api/v1alpha1/                 أنواع GravityApp والنسخ العميق
+cmd/operator/                 نقطة دخول المدير
+cmd/sample-app/               حمولة عرض مُجهَّزة بمقاييس مع حقن أعطال
+cmd/loadgen/                  مولّد حمل HTTP بمعدّل ثابت
+internal/controller/          المواءمة، وآلة حالة canary وblue/green، والتراجع
+internal/metrics/             عميل HTTP API لـ Prometheus وقوالب الاستعلام
+internal/slo/                 تقييم بوابات SLO في دوال نقية
+internal/otlpexport/          مصدّر آثار OTLP/HTTP بصيغة JSON
+charts/gravity/               مخطط Helm: CRD وRBAC والمشغّل والمراقبة وOTel
+observability/                قواعد Prometheus، ولوحة Grafana، وإعداد الجامع
+terraform/                    وحدة kind ومساحة الأسماء وإصدار Helm
+examples/sample-app/          بيانات GravityApp وloadgen
+scripts/                      سكربتات البناء والنشر والعرض والتحقق
+evidence/                     خرج أوامر حقيقي من العنقود المحلي
 ```
 
 ## كيف تعمل بوابات SLO
@@ -283,7 +283,7 @@ evidence/                     real command output from the local cluster
   Prometheus في controller-runtime. وخطوط مقاييس/سجلات OTLP في الجامع مُهيَّأة لكن
   العرض لا يدفع سجلات أو مقاييس التطبيق عبرها.
 - **لا e2e بـ envtest.** تستخدم الاختبارات الوحدوية العميل الوهمي (fake client).
-  ولم تُنزَّل ملفات binaries لطائرة التحكّم (`setup-envtest`)، فسلوك القبول/الافتراض
+  ولم تُنزَّل ثنائيات طائرة التحكّم (`setup-envtest`)، فسلوك القبول/الافتراض
   وسلوك متحكّم النشر غير مُختبَرَين داخل العملية.
 - **حقن عطل في العرض.** نقطة `/inject` وصورة `3.0.0` المعطوبة أدوات اختبار بلا
   مصادقة، متعمَّدة. لا تعرّضها أبدًا.
@@ -302,7 +302,7 @@ evidence/                     real command output from the local cluster
 
 ## الترخيص
 
-MIT — راجع [LICENSE](LICENSE).
+MIT، راجع [LICENSE](LICENSE).
 
 [النسخة الإنجليزية](README.md)
 
