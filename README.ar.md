@@ -1,77 +1,188 @@
 <div dir="rtl" align="right">
 
+<p align="center">
+  <img src="assets/mark.svg" alt="Sifr" width="120">
+</p>
+
 # Gravity
 
 [English](README.md) | **العربية**
 
-مشغّل (operator) لـ Kubernetes ينشر تطبيق ويب خطوة بخطوة ويتراجع عنه تلقائيًا إذا
-ساء معدل الأخطاء أو زمن الاستجابة. تعلن مورد `GravityApp` (الصورة وعدد النسخ
-وخطوات حركة المرور وحدود SLO). ينشئ Gravity عمليات النشر (Deployments) والخدمات، ويقدّم
-النسخة التجريبية (canary)، ويفحص Prometheus قبل كل خطوة، ويعود إلى آخر صورة
-سليمة عند تجاوز أي حد.
+Gravity مشغّل Kubernetes لتطبيقات ويب عديمة الحالة. تُعلن مورد `GravityApp`
+يحمل الصورة وعدد النسخ وخطوات حركة المرور وحدود SLO. ينشئ المشغّل عمليات النشر
+والخدمات، ويحرّك canary خطوة بخطوة، ويقرأ معدّل الأخطاء وزمن الاستجابة p99 من
+Prometheus قبل كل ترقية، ويعود إلى آخر صورة اجتازت البوابات عند فشل أي منها.
 
 [![CI](https://github.com/Sifr-Dev/Gravity/actions/workflows/ci.yml/badge.svg)](https://github.com/Sifr-Dev/Gravity/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-يحتاج إلى عنقود Kubernetes وPrometheus. يستخدم البدء السريع Docker أو Podman
-وkind وkubectl وHelm 3.14+ وGo 1.23+.
+هو موجَّه لفرق المنصّات وSRE التي تشغّل Prometheus بالفعل وتريد دحرجة محكومة على
+عنقود Kubernetes واحد دون شبكة خدمات. وهو ليس موجّهًا لحركة المرور، ولا متحكّمًا
+بعناقيد متعددة، ولا بديلًا عن Argo Rollouts.
 
-تُقسَّم حركة المرور بنسبة النسخ خلف خدمة واحدة، فالأوزان تقريبية. لا شبكة خدمات
-(service mesh)، وPrometheus هو مصدر المقاييس الوحيد.
+يحتاج إلى Kubernetes 1.27 أو أحدث وإلى Prometheus. ويحتاج البناء إلى Go 1.23 أو
+أحدث. ويحتاج التدفّق المحلي إلى Docker أو Podman، وkind، وkubectl، وHelm 3.14 أو
+أحدث.
 
-## ما هو
+## ضمان السلامة
 
-Gravity مشغّل Kubernetes مبني بـ controller-runtime. مورد مخصّص `GravityApp`
-يسمّي صورة وعدد نسخ وخطوات مرور وعتبات SLO يجب أن تصمد. فينشئ المشغّل عمليات
-النشر (Deployments) والخدمات (Services)، ويقدّم خطوة canary خطوة بخطوة، ويستعلم
-Prometheus قبل كل ترقية، ويعود إلى آخر صورة سليمة معروفة عندما تفشل البوابات.
-ولا تُكتب الحالة إلا من الحالة الملاحَظة: فالإصدار لا يُبلَّغ `Healthy` قبل أن
-تعمل كل حاوية على الصورة الجديدة.
+لا يُبلغ Gravity عن إصدار بأنه `Healthy` قبل أن يكون العنقود يشغّله فعلًا، ولا
+يرقّي إصدارًا لم تجتز بواباته. للضمان أربعة أجزاء، وكل جزء مفروض في حلقة
+المواءمة داخل `internal/controller/gravityapp_controller.go`:
 
-يشحن المستودع مورد CRD، والمشغّل، ومخطط Helm (مع مراقبات Prometheus Operator
-الاختيارية، وPrometheus محلي، وجامع OpenTelemetry)، ووحدة Terraform تُهيّئ عنقود
-kind وإصدار Helm، وتنبيهات معدّل حرق SLO، ولوحة Grafana، وحمولة عرض مع نقطة
-نهاية لحقن الأعطال.
+1. **البوابة تنجح بالدليل.** في كل خطوة canary تحمل `analysis: true`، وعند بوابة
+   blue/green، يستعلم المشغّل Prometheus عن مسار المرشَّح ويشترط
+   `error rate <= errorRateThreshold` و`p99 <= latencyP99ThresholdMs` و
+   `requests >= minRequests`. والعيّنة التي تقل عن `minRequests` غير حاسمة: لا
+   تنجح ولا تفشل، وتستمر الخطوة في أخذ العيّنات حتى مهلة التحليل.
+2. **عطل المراقبة ليس نجاحًا.** إذا أعاد Prometheus خطأً أو انتهت المهلة أو
+   أعاد أكثر من سلسلة مجمّعة واحدة، يبقى الإصدار موقوفًا. وعندما تنتهي مهلة
+   التحليل دون عيّنة ناجحة حاسمة، يتراجع Gravity. ولا يوجد مسار من استعلام فاشل
+   إلى ترقية.
+3. **الترقية تُلاحَظ ولا تُفترض.** بعد الخطوة الأخيرة تُحدَّث عملية النشر المستقرة
+   إلى الصورة الجديدة. ولا تُكتب `Healthy` إلا عندما يكون
+   `readyReplicas >= replicas` و`updatedReplicas >= replicas` و
+   `observedGeneration` لعملية النشر مطابقًا لجيلها. وإلى أن يتحقق ذلك يبقى الطور
+   `Progressing` حتى لو كانت الحاويات القديمة ما تزال تخدم.
+4. **التراجع دائم.** تجاوز `failureLimit` لعيّنات فاشلة متتالية، أو انتهاء مهلة
+   التحليل، أو استنفاد ميزانية الدحرجة، يستدعي مسار التراجع نفسه: تُحذف عملية نشر
+   canary أو green، وتُعاد عملية النشر المستقرة إلى آخر صورة سليمة، ويُستعاد
+   محدِّد خدمة blue/green إلى `stable`، وتُكتب الصورة الفاشلة في
+   `status.lastFailedImage`. ولن تعيد المواءمة التالية بالمواصفة نفسها تجربة
+   تلك الصورة؛ فالصورة الجديدة أو تغيير المواصفة يبدأ إصدارًا جديدًا.
 
-## القدرات الحالية
+استثناء واحد مقصود: خطوة canary ذات `analysis: false` هي خطوة مرور لا بوابة.
+والخطوة الأخيرة الافتراضية عند 100% بلا تحليل. اجعل `analysis: true` على تلك
+الخطوة إذا كان لا بد من اختبار آخر انتقال مرور قبل تحديث عملية النشر المستقرة.
 
-مُنفَّذ ومُختبَر في هذا المستودع:
+## التثبيت
 
-- **`GravityApp` CRD**: مواصفة للصورة، والنسخ، وخطوات canary، وبوابات SLO،
-  وسياسة التراجع؛ وحالة فيها `phase` و`observedGeneration` والشروط وتقدّم الإصدار
-  وتحليل كل إصدار والتاريخ وعدد التراجعات. راجع
-  `charts/gravity/crds/gravityapp-crd.yaml` و`api/v1alpha1/gravityapp_types.go`.
-- **مواءمة عمليات النشر والخدمات**: حمولات مستقرة ومرشَّحة مع فحوص الجاهزية
-  والحياة، وتعليقات كشط Prometheus، وتسميات مميّزة لكل مسار، ومراجع مالك.
-  راجع `internal/controller/gravityapp_controller.go`.
-- **تقدّم canary**: خطوات عند 25/50/100% مع زمن مكوث قابل للضبط، وتقسيم مرور
-  بنسبة النسخ، وتحليل Prometheus لكل خطوة.
-- **تقدّم blue/green**: عملية نشر خضراء بالحجم الكامل، ثم تبديل محدَّد بمحدِّد
-  خدمة مُقيَّد بـ SLO، ثم ترقية عملية النشر المستقرة.
-- **تقييم SLO**: بوابات معدّل الأخطاء وزمن استجابة p99 تُستعلم من HTTP API الخاص
-  بـ Prometheus، مع `minRequests` (غير حاسم تحت العتبة)، و`failureLimit` تجاوزات
-  متتالية، ومهلة تحليل محدودة.
-- **تراجع تلقائي**: يُحذف المرشَّح، ويعود المرور إلى النسخة المستقرة، ويُستعاد
-  محدِّد الخدمة في blue/green، وتُسجَّل الصورة الفاشلة حتى لا يُعاد تجربتها إلى أن
-  تتغيّر المواصفة.
-- **فشل مغلق عند انقطاع الملاحظة**: خطأ Prometheus لا يرقّي إصدارًا أبدًا؛ ويبقى
-  الإصدار موقوفًا حتى موعد التحليل، ثم يتراجع.
-- **حالة صادقة**: شروط `Available` و`Progressing` و`SLOBreached` و`RolledBack`؛
-  وطور الإصدار وخطوته؛ وآخر عيّنة بالقيم المقيسة؛ وتاريخ مراجعات بنتائج `promoted`
-  / `rolledBack`.
-- **مخطط Helm**: CRD، وRBAC، وعملية نشر المشغّل، وخدمة المقاييس، وServiceMonitor،
-  وPodMonitor، وPrometheusRule، وPrometheus محلي بنسخة واحدة، وجامع
-  OpenTelemetry. واختبارات المخطط في `scripts/check-chart.sh` (قائمة على assert)
-  و`charts/gravity/tests/` (أجنحة helm-unittest).
-- **وحدة Terraform**: عنقود kind، ومساحة أسماء، وإصدار Helm، وتحميل الصور. راجع
-  `terraform/`.
-- **أصول الملاحظة**: قواعد تسجيل، وأربعة تنبيهات، ولوحة Grafana بتسع لوحات، وخط
-  أنابيب جامع للآثار والمقاييس والسجلات.
-- **حمولة عرض**: خدمة Go HTTP مُجهَّزة بمقاييس Prometheus، وتصدير آثار OTLP/HTTP،
-  ونقطة `/inject` للحقن، مع مولّد حمل يستخدمه عرض التراجع.
+يُوزَّع Gravity عبر وحدة Go لا عبر سجل حزم. مع Go 1.23 أو أحدث:
 
-## البنية
+```sh
+go install github.com/Sifr-Dev/Gravity@latest
+```
+
+يبني Go جذر الوحدة، لذا يكون اسم الملف التنفيذي `Gravity`. ويقرأ المدير العنقود
+من `-kubeconfig` أو `KUBECONFIG` أو الإعداد داخل العنقود. ويحتاج إلى مورد
+`GravityApp` وإلى قواعد RBAC من المخطط.
+
+ولتثبيت الحزمة الكاملة على عنقود، بما فيها CRD وRBAC وعملية نشر المشغّل وخدمة
+المقاييس والمراقبة الاختيارية:
+
+```sh
+helm install gravity ./charts/gravity --namespace gravity-system --create-namespace
+```
+
+ويستطيع المخطط تشغيل Prometheus بنسخة واحدة وجامع OpenTelemetry للتقييم المحلي.
+
+**حالة الإصدار.** وسم `v0.1.0` المنشور سابق لوجود الأمر الجذري، لذا يحلّ
+`@latest` إلى شجرة بلا هذا الأمر حتى يُنشر الوسم التالي. وعلى `v0.1.0` يُثبَّت
+المدير نفسه من الحزمة الفرعية:
+
+```sh
+go install github.com/Sifr-Dev/Gravity/cmd/operator@v0.1.0
+```
+
+واسم ذلك الملف التنفيذي `operator`.
+
+## البدء السريع
+
+التدفّق المحلي يبني المشغّل وصور العرض، وينشئ عنقود kind، ويثبّت المخطط مع
+Prometheus المضمّن، ويطبّق مولّد الحمل، ويطبّق مورد `GravityApp` هذا:
+
+```sh
+make images
+./scripts/kind-up.sh
+./scripts/deploy-local.sh
+```
+
+البيان أدناه هو نفسه في [`examples/sample-app/app.yaml`](examples/sample-app/app.yaml)
+وهو الذي يطبّقه `deploy-local.sh`:
+
+```yaml
+apiVersion: gravity.sifr.dev/v1alpha1
+kind: GravityApp
+metadata:
+  name: sample
+  namespace: default
+  labels:
+    app.kubernetes.io/part-of: gravity-demo
+spec:
+  image: gravity/sample-app:1.0.0
+  replicas: 4
+  port: 8080
+  servicePort: 80
+  strategy: canary
+  canary:
+    steps:
+      - weight: 25
+        pause: 20s
+        analysis: true
+      - weight: 50
+        pause: 20s
+        analysis: true
+      - weight: 100
+        pause: 10s
+        analysis: false
+  slo:
+    provider: prometheus
+    endpoint: http://gravity-prometheus.gravity-system.svc:9090
+    window: 20s
+    minRequests: 20
+    failureLimit: 2
+    errorRateThreshold: 0.10
+    latencyP99ThresholdMs: 400
+    analysisInterval: 5s
+    analysisTimeout: 90s
+  rollbackOnFailure: true
+  historyLimit: 10
+```
+
+راقب الدحرجة:
+
+```sh
+kubectl get gravityapps -w
+```
+
+ثم رقِّ نسخة سليمة، وبعدها دحرج النسخة المعيبة:
+
+```sh
+kubectl patch gravityapp sample --type=merge \
+  -p '{"spec":{"image":"gravity/sample-app:2.0.0"}}'
+kubectl wait --for=jsonpath='{.status.targetImage}'=gravity/sample-app:2.0.0 \
+  gapp/sample --timeout=60s
+kubectl wait --for=condition=Progressing=false gapp/sample --timeout=300s
+
+kubectl patch gravityapp sample --type=merge \
+  -p '{"spec":{"image":"gravity/sample-app:3.0.0"}}'
+kubectl wait --for=jsonpath='{.status.targetImage}'=gravity/sample-app:3.0.0 \
+  gapp/sample --timeout=60s
+kubectl wait --for=condition=RolledBack=true gapp/sample --timeout=300s
+kubectl get gapp sample -o jsonpath='{.status.phase}{"\n"}{.status.lastFailureReason}{"\n"}'
+```
+
+بُنيت `sample-app:3.0.0` بمعدّل 5xx قدره 90% وبزيادة 700 ms في زمن الاستجابة.
+فتتجاوز بوابة canary الحدّين ويعيد Gravity الخدمة إلى `sample-app:2.0.0`.
+
+### ما شُغّل فعلًا
+
+البيان أعلاه هو الذي طبّقه `deploy-local.sh` في النصوص المحفوظة في
+[`evidence/`](evidence/). وفي 2025-01-06 بُنيت هذه الشجرة، وحُمِّلت في عنقود
+kind v1.37.0 الموجود، وأُعيد تشغيل عملية نشر المشغّل. اجتازت ترقية 2.0.0 بوابتي
+25% و50%، ثم تجاوزت دحرجة 3.0.0 المعيبة البوابتين وتراجعت إلى 2.0.0 عند معدّل
+أخطاء 1.0000 وp99 قدره 995 ms. والنصّ الكامل في `evidence/demo.txt`. أما نصوص
+النشر والتراجع الأقدم فهي `evidence/deploy.txt` و`evidence/deploy-verified.txt`.
+
+للعنقود عقدة واحدة. وعمل المشغّل بنسخة واحدة. واستخدم المخطط Prometheus المضمّن
+بنسخة واحدة، وعمل مولّد الحمل في مساحة الأسماء `default`.
+
+## كيف يعمل
+
+يتحوّل `GravityApp` إلى عملية نشر وخدمة مستقرتين، وإلى عملية نشر canary أو green
+أثناء الإصدار. ويُقسَّم المرور بنسبة النسخ خلف خدمة واحدة، لذا فالأوزان تقريبية.
+ويملك المشغّل عمليتي النشر والخدمة، ويكتب الحالة من حالة لاحظها فقط.
 
 ```mermaid
 flowchart LR
@@ -80,229 +191,80 @@ flowchart LR
     op -->|create / update| stable[النشر app-stable]
     op -->|create / update| candidate[النشر app-canary أو app-green]
     op -->|selector / replica ratio| svc[الخدمة app]
-    svc --> load[loadgen]
+    svc --> load[loadgen أو المستخدمون]
     stable -->|/metrics| prom[(Prometheus)]
     candidate -->|/metrics| prom
     op -->|PromQL: معدّل الأخطاء، p99| prom
     op -->|مورد الحالة الفرعي| api
-    stable -->|آثار OTLP/HTTP| otel[جامع OTel]
-    candidate -->|آثار OTLP/HTTP| otel
 ```
 
-حلقة المواءمة، لكل إصدار:
-
-1. تأكيد وجود عملية النشر المستقرة والخدمات.
-2. عند صورة جديدة، إنشاء عملية نشر المرشَّح عند وزن الخطوة الأولى.
-3. انتظار جاهزية حاويات المرشَّح، والمكوث لمدة توقف الخطوة، ثم استعلام Prometheus
-   عن مسار المرشَّح.
-4. نجاح → تقدّم؛ تجاوز `failureLimit` مرة أو تجاوز مهلة التحليل → تراجع؛ غير حاسم
-   → عيّنة أخرى.
-5. بعد الخطوة الأخيرة، تحديث عملية النشر المستقرة وانتظار كل الحاويات على القالب
-   الجديد قبل الإبلاغ `Healthy`.
-
-## التثبيت
-
-لعنقود حقيقي، ثبّت المخطط:
-
-```bash
-helm install gravity ./charts/gravity
-```
-
-جرّبه محليًا أولًا بتدفّق kind أدناه. العرض التجريبي (`./scripts/demo.sh`) يرقّي
-النسخة 2.0.0 ثم ينشر النسخة 3.0.0 المعيبة عمدًا ليتراجع عنها Gravity.
-
-## البدء السريع (kind)
-
-```bash
-make images                 # build operator, sample app (1.0.0, 2.0.0, faulty 3.0.0), loadgen
-./scripts/kind-up.sh        # create the "gravity" kind cluster
-./scripts/deploy-local.sh   # helm install + local Prometheus + loadgen + sample GravityApp
-kubectl get gravityapps -w  # phase, weight, rollbacks
-```
-
-تشغيل عرض الفشل:
-
-```bash
-./scripts/demo.sh | tee evidence/demo.txt
-```
-
-يرقّي السكربت `sample-app:2.0.0`، ثم يدحرج `sample-app:3.0.0` (مبنية بمعدّل 5xx
-قدره 90% وزمن استجابة 700 ms). فيتجاوز تحليل canary البوابتين ويتراجع Gravity إلى
-النسخة السابقة.
-
-النسخة اليدوية من التدفّق نفسه:
-
-```bash
-kubectl patch gravityapp sample --type=merge \
-  -p '{"spec":{"image":"gravity/sample-app:2.0.0"}}'
-kubectl get gapp sample -o jsonpath='{.status.phase} {.status.candidateWeight}{"\n"}'
-
-kubectl patch gravityapp sample --type=merge \
-  -p '{"spec":{"image":"gravity/sample-app:3.0.0"}}'
-kubectl wait --for=condition=RolledBack=true gapp/sample --timeout=300s
-kubectl get gapp sample -o jsonpath='{.status.phase}{"\n"}{.status.lastFailureReason}{"\n"}'
-```
+الحلقة الكاملة وآلة الحالة ومُشغِّل التراجع في
+[`docs/architecture.md`](docs/architecture.md).
 
 ## التحقق
 
+شُغّل على هذه الشجرة في 2025-01-06:
+
 | الفحص | الأمر | النتيجة |
 |---|---|---|
-| التنسيق | `gofmt -l .` | لا مخرجات |
-| Vet | `go vet ./...` | نجاح |
 | البناء | `go build ./...` | نجاح |
-| الاختبارات الوحدوية | `go test ./... -count=1` | 4 حزم ناجحة؛ 26 دالة اختبار، 32 حالة |
-| كاشف التسابق | `go test ./... -race -count=1` | 4 حزم ناجحة |
-| فحص المخطط | `helm lint charts/gravity` | مخطط واحد مفحوص، 0 فشل |
-| تصيير المخطط | `helm template gravity charts/gravity --include-crds` | 6 كائنات؛ 18 مع كل مكوّن |
-| تأكيدات المخطط | `./scripts/check-chart.sh` | نجاح: 17 حالة helm-unittest، و3 أنماط تصيير |
-| اختبارات المخطط الوحدوية | `helm unittest charts/gravity` | 4 أجنحة، 17 اختبارًا ناجحًا |
-| تنسيق Terraform | `terraform -chdir=terraform fmt -check -recursive` | نجاح |
-| تحقق Terraform | `terraform -chdir=terraform validate` | نجاح |
-| البيانات التعريفية | `python3 scripts/validate-manifests.py` | 8 ملفات YAML، و9 لوحات، و4 تنبيهات |
-| قواعد Prometheus | `promtool check rules observability/prometheus/rules.yaml` | SUCCESS: 6 rules found |
-| إعداد Prometheus | `promtool check config` على `prometheus.yml` المُصيَّر من المخطط | صالح، ملف قواعد واحد، 6 قواعد |
-| استعلامات اللوحة | كل تعبير لوحة قُيِّم على Prometheus 2.55.1 | 8/8 محلَّل، 0 أخطاء |
-| جامع OTel | `otelcol-contrib validate` على الإعدادين المستقل والمُصيَّر | كلاهما صالح (v0.111.0) |
-| نشر العنقود | `./scripts/deploy-local.sh` | kind v1.37.0، المشغّل 1/1، التطبيق Healthy 4/4 |
-| ترقية canary | `./scripts/demo.sh` | 1.0.0 → 2.0.0 عبر خطوات 25/50/100% |
-| تراجع SLO | `./scripts/demo.sh` | 3.0.0 تراجعت عند 84.2% أخطاء / 995 ms p99 |
+| Vet | `go vet ./...` | نجاح |
+| اختبارات الوحدة | `go test ./... -count=1` | 4 حزم فيها اختبارات، 26 دالة اختبار، 32 حالة |
+| كاشف التسابق | `go test ./... -race -count=1` | نجاح |
+| التنسيق | `gofmt -l .` | لا مخرجات |
+| تأكيدات المخطط | `./scripts/check-chart.sh` | 6 كائنات افتراضية، 18 مع كل مكوّن |
+| اختبارات المخطط | `helm unittest charts/gravity` | 4 أجنحة، 17 اختبارًا |
+| Terraform | `terraform -chdir=terraform fmt -check -recursive` و`terraform -chdir=terraform validate` | نجاح |
+| البيانات | `python3 scripts/validate-manifests.py` | 8 ملفات YAML، 9 لوحات، 4 تنبيهات |
+| عرض العنقود | `./scripts/demo.sh` | ترقية 2.0.0؛ وتراجع 3.0.0 عند 1.0000 أخطاء و995 ms لـ p99 |
 
-المخرجات الخام في [`evidence/`](evidence/): `local-verify.txt` (فحوص سلسلة
-الأدوات)، و`cluster-info.txt` (العنقود والمشغّل)، و`deploy.txt` (تثبيت Helm وأول
-دحرجة)، و`demo.txt` (ترقية canary، وتجاوز SLO المُجبَر، والتراجع، وقياسات
-Prometheus).
+تستخدم الاختبارات العميل الوهمي في controller-runtime. ولا توجد حزمة envtest، لذا
+لا يُختبر القبول ولا الافتراضيات ولا متحكّم النشر الحقيقي داخل العملية. والتغطية
+وأدلة العنقود والفحوص التي لم تُشغَّل في
+[`docs/verification.md`](docs/verification.md).
 
-### دليل النشر
+## القيود
 
-النصّ الحرفي في
-[`evidence/deploy-verified.txt`](evidence/deploy-verified.txt): ترقية 2.0.0 عبر
-خطوات 25/50/100%، ثم تراجع حقيقي مُقيَّد بـ SLO للنسخة المعطوبة 3.0.0، مع شرط
-التراجع `RolledBack` ونسبة أخطاء canary القصوى 0.876 / p99 0.995 من Prometheus.
-وبقية الفحوص أعلاه تعمل خارج العنقود أيضًا.
+- أوزان canary نسب نسخ خلف خدمة واحدة. وهي تقريبية، و`replicas: 1` لا يُنشئ
+  canary.
+- Prometheus هو مصدر المقاييس الوحيد. والسلسلة المفقودة تُقرأ كصفر طلبات وتبقى
+  غير حاسمة.
+- يراقب المشغّل عنقودًا واحدًا بـ RBAC على مستوى العنقود. ولا يوجد وضع محدود
+  بمساحة أسماء ولا استعلام متعدد العناقيد.
+- الخطوة الأخيرة في canary لا تنفّذ تحليلًا افتراضيًا. اشترطها صراحة إذا كان لا
+  بد من اختبار آخر انتقال مرور.
+- التراجع يعيد الحالة المطلوبة ويحذف المرشَّح. ولا يضمن سعة فورية أثناء إعادة
+  تشغيل الحاويات المستقرة.
+- لا يُنشأ خطّاف قبول ولا PodDisruptionBudget ولا HPA ولا NetworkPolicy ولا توقيع
+  صور.
 
-أُنشئ العنقود بـ `kind` وصورة `kindest/node:v1.37.0`. وعمل المشغّل بنسخة واحدة.
-
-دحرجة سليمة للنسخة الأولى:
-
-```text
-NAME     PHASE     STABLE                     TARGET   WEIGHT   ROLLBACKS   AGE
-sample   Healthy   gravity/sample-app:1.0.0                                 4s
-deployment.apps/sample-stable   4/4   4   4
-```
-
-الترقية إلى `2.0.0` (بوابة الخطوة 1: `within SLO ... p99 5.0ms ... over 192
-requests`، وبوابة الخطوة 2 فوق 380 طلبًا، ثم `ReleasePromoted`):
-
-```text
-sample   Healthy   gravity/sample-app:2.0.0                                 90s
-sample-stable   4/4   4   4
-```
-
-دحرجة `3.0.0` المعطوبة والتراجع الناتج:
-
-```text
-phase: Degraded
-stableImage: gravity/sample-app:2.0.0
-rollbackCount: 1
-lastAnalysis:
-  errorRate: 0.8421052631578947
-  latencyP99Ms: 995.0000000000001
-  requests: 45.1098
-  track: canary
-  passed: false
-lastFailureReason: 'SLO breach: error rate 0.8421 exceeds threshold 0.1000; p99
-  latency 995.0ms exceeds threshold 400.0ms'
-conditions:
-- type: SLOBreached   status: "True"  reason: AnalysisFailed
-- type: RolledBack    status: "True"  reason: AutomaticRollback
-history:
-- image: gravity/sample-app:3.0.0  outcome: rolledBack
-- image: gravity/sample-app:2.0.0  outcome: promoted
-```
-
-قياسات canary القصوى من Prometheus داخل العنقود على الإصدار الفاشل: نسبة أخطاء
-`0.8421`، وp99 `0.995s`؛ ولم تُلاحَظ أي سلسلة 5xx مستقرة. وأُزيلت عملية نشر canary
-وعادت الخدمة إلى أربع حاويات `2.0.0`.
+القائمة الكاملة في [`docs/limits.md`](docs/limits.md).
 
 ## خريطة المستودع
 
 ```text
-api/v1alpha1/                 أنواع GravityApp والنسخ العميق
-cmd/operator/                 نقطة دخول المدير
-cmd/sample-app/               حمولة عرض مُجهَّزة بمقاييس مع حقن أعطال
+main.go                       الأمر الجذري الذي يثبّته `go install`
+cmd/operator/                 نقطة دخول الحاوية، المدير نفسه
+cmd/sample-app/               حمولة عرض مُجهَّزة مع حقن أعطال
 cmd/loadgen/                  مولّد حمل HTTP بمعدّل ثابت
-internal/controller/          المواءمة، وآلة حالة canary وblue/green، والتراجع
+api/v1alpha1/                 أنواع GravityApp والنسخ العميق
+internal/controller/          حلقة المواءمة وآلة حالة canary وblue/green والتراجع
+internal/operator/            بناء المدير المشترك بين نقطتي الدخول
 internal/metrics/             عميل HTTP API لـ Prometheus وقوالب الاستعلام
 internal/slo/                 تقييم بوابات SLO في دوال نقية
 internal/otlpexport/          مصدّر آثار OTLP/HTTP بصيغة JSON
 charts/gravity/               مخطط Helm: CRD وRBAC والمشغّل والمراقبة وOTel
-observability/                قواعد Prometheus، ولوحة Grafana، وإعداد الجامع
+observability/                قواعد Prometheus ولوحة Grafana وإعداد الجامع
 terraform/                    وحدة kind ومساحة الأسماء وإصدار Helm
 examples/sample-app/          بيانات GravityApp وloadgen
 scripts/                      سكربتات البناء والنشر والعرض والتحقق
-evidence/                     خرج أوامر حقيقي من العنقود المحلي
+evidence/                     نصوص العنقود
+docs/                         البنية والتحقق والقيود
 ```
-
-## كيف تعمل بوابات SLO
-
-كل عيّنة تستعلم ثلاثة تعبيرات PromQL مقابل تسمية مسار المرشَّح (`stable` أو
-`canary` أو `green`):
-
-- `gravity_http_requests_total{code=~"5.."}` / كل الطلبات → معدّل الأخطاء،
-- `histogram_quantile(0.99, ... gravity_http_request_duration_seconds_bucket)`
-  → زمن استجابة p99 بالمللي ثانية،
-- `increase(...)` → حجم الطلبات لفحص `minRequests`.
-
-تكون العيّنة **غير حاسمة** تحت `minRequests`، و**ناجحة** عندما تكون القيمتان داخل
-عتبتيهما، و**متجاوزة** فيما عدا ذلك. و`failureLimit` تجاوزات متتالية تُطلق التراجع؛
-وعيّنة ناجحة واحدة تُصفّر العدّاد. والاستعلامات قابلة للتجاوز لكل تطبيق عبر
-`spec.slo.queries`.
-
-## القيود
-
-- **أوزان مرور تقريبية.** يُقسَّم مرور canary بنسبة النسخ خلف خدمة واحدة، لا عبر
-  وكيل أو service mesh. والأوزان إرشادية؛ ومع `replicas: 1` لا يُنشأ أي مرشَّح
-  (فالتقسيم يحمي الحاوية المستقرة)، ومع أعداد نسخ صغيرة تكون الحبيبية خشنة.
-  والتوجيه بالنسبة المئوية الدقيقة، وألفة الترويسة/الكوكي، والتقسيم لكل طلب غير
-  مُنفَّذة.
-- **خلفية مقاييس واحدة.** لا يُنفَّذ إلا Prometheus عبر HTTP API. فلا استعلام
-  متعدد العناقيد، ولا دعم قراءة بعيدة لـ Thanos/Cortex، ولا مقارنة أساس مقاييس بين
-  المستقر وcanary تتجاوز الاستعلام لكل مسار.
-- **لا خطّاف تحقّق عند القبول (admission webhook).** الافتراضيات الموصوفة في الـ
-  CRD يطبّقها المشغّل، لا خادم الـ API؛ و`kubectl get -o yaml` يُظهر قيم المستخدم،
-  بينما تعكس الحالة القيم الفعّالة. والمواصفات غير الصالحة تُبلَّغ في الحالة بدل
-  رفضها عند القبول.
-- **الـ CRD والنسخ العميق (deepcopy) مُصانة يدويًا.** كُتبت لتطابق أنواع Go
-  وتغطّيها الاختبارات، لكن `controller-gen` لا يعيد توليدها في هذه البيئة.
-- **المشغّل على نطاق العنقود.** RBAC والمراقبة على مستوى العنقود؛ ولا وضع محدود
-  بمساحة أسماء. وانتخاب القائد موجود لكنه جُرِّب بنسخة واحدة فقط.
-- **لا Prometheus عالي التوافر.** Prometheus المُضمَّن بنسخة واحدة مع `emptyDir`؛
-  وهو للتقييم المحلي، لا للإنتاج.
-- **نطاق OpenTelemetry.** تطبيق العرض يصدّر آثارًا (OTLP/HTTP JSON) وسجلات مُهيكلة
-  تحمل معرّفات الأثر. أما المشغّل نفسه فلا يُصدر آثار OTel؛ ومقاييسه هي مقاييس
-  Prometheus في controller-runtime. وخطوط مقاييس/سجلات OTLP في الجامع مُهيَّأة لكن
-  العرض لا يدفع سجلات أو مقاييس التطبيق عبرها.
-- **لا e2e بـ envtest.** تستخدم الاختبارات الوحدوية العميل الوهمي (fake client).
-  ولم تُنزَّل ثنائيات طائرة التحكّم (`setup-envtest`)، فسلوك القبول/الافتراض
-  وسلوك متحكّم النشر غير مُختبَرَين داخل العملية.
-- **حقن عطل في العرض.** نقطة `/inject` وصورة `3.0.0` المعطوبة أدوات اختبار بلا
-  مصادقة، متعمَّدة. لا تعرّضها أبدًا.
-- **لا يُنشأ PodDisruptionBudget ولا HPA ولا سياسة شبكة** للحمولات.
-
-## ما لا يفعله
-
-- تقسيم مرور دقيق عبر موجّه خفيف أو Gateway API.
-- تحليل مقارن بين المستقر وcanary وبوابة معدّل حرق متعددة النوافذ.
-- خطّاف تحقّق للإدخال وافتراضيات على جانب الخادم.
-- تشغيل محدود بمساحة أسماء وانتخاب قائد متعدد النسخ مُختبَر.
-- فحص تلقائي لإعادة توليد `controller-gen` في CI.
-- خطوط مقاييس/سجلات OTel من الحمولة وآثار المشغّل.
-- اختبارات e2e بـ envtest ومهمة GitHub Actions قائمة على kind.
-- توقيع الصور، وتوليد SBOM، وفرض السياسات.
 
 ## الترخيص
 
-MIT، راجع [LICENSE](LICENSE).
+MIT. راجع [LICENSE](LICENSE).
 
 [النسخة الإنجليزية](README.md)
 

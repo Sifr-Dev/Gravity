@@ -177,8 +177,8 @@ type SLOSpec struct {
 	AnalysisTimeout metav1.Duration `json:"analysisTimeout,omitempty"`
 
 	// Queries overrides the PromQL used for the gates. The following
-	// placeholders are expanded: {{.Namespace}}, {{.App}}, {{.Track}},
-	// {{.Window}} and {{.Pod}}.
+	// placeholders are expanded: {{.Namespace}}, {{.App}}, {{.Track}}
+	// and {{.Window}}.
 	Queries QueryTemplates `json:"queries,omitempty"`
 }
 
