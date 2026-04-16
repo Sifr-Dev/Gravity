@@ -7,3 +7,5 @@ crash.*.log
 kubeconfig
 *.tgz
 .DS_Store
+
+/sample-app
