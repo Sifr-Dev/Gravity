@@ -83,6 +83,10 @@ helm install gravity ./charts/gravity --namespace gravity-system --create-namesp
 The chart can also run a single-replica Prometheus and an OpenTelemetry
 Collector for local evaluation.
 
+Run one manager per cluster: either the `go install` binary with the CRD and
+RBAC applied, or the chart's operator Deployment. Two managers reconciling the
+same `GravityApp` objects will fight over the same Deployments.
+
 **Release status.** The published `v0.1.0` tag was cut before the root command
 existed, so `@latest` resolves to a tree without it until the next tag is
 published. On `v0.1.0` the same manager is installed from its subpackage:
