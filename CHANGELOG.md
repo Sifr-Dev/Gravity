@@ -12,7 +12,8 @@ versioning and the format follows Keep a Changelog.
   for the container image.
 - `docs/architecture.md`, `docs/verification.md` and `docs/limits.md`.
 - `CHANGELOG.md`.
-- Sifr v6 mark at `assets/mark.svg`.
+- Sifr v7 product mark at `assets/brand/product.svg` and the horizontal lockups
+  in `assets/brand/`.
 
 ### Changed
 
