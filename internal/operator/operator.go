@@ -3,6 +3,7 @@ package operator
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"time"
 
@@ -20,6 +21,11 @@ import (
 	gravitymetrics "github.com/Sifr-Dev/Gravity/internal/metrics"
 )
 
+// Version is the operator's release version. Local builds report "dev"; release
+// builds stamp the tag with
+// -ldflags "-X github.com/Sifr-Dev/Gravity/internal/operator.Version=v0.2.0".
+var Version = "dev"
+
 // Main runs the controller manager. It is shared by the root command, which
 // is what `go install` builds, and by cmd/operator, which the container image
 // builds.
@@ -29,15 +35,22 @@ func Main() {
 		probeAddr            string
 		enableLeaderElection bool
 		prometheusTimeout    time.Duration
+		showVersion          bool
 	)
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8081", "Address for the controller metrics endpoint.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8080", "Address for the health probe endpoint.")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false, "Enable leader election for controller manager.")
 	flag.DurationVar(&prometheusTimeout, "prometheus-timeout", 10*time.Second, "Timeout for Prometheus API queries.")
+	flag.BoolVar(&showVersion, "version", false, "Print the version and exit.")
 	opts := zap.Options{Development: false, TimeEncoder: zapcore.ISO8601TimeEncoder}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
+
+	if showVersion {
+		fmt.Println(Version)
+		return
+	}
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 	setupLog := ctrl.Log.WithName("setup")
@@ -80,7 +93,7 @@ func Main() {
 		os.Exit(1)
 	}
 
-	setupLog.Info("starting Gravity operator", "leaderElection", enableLeaderElection)
+	setupLog.Info("starting Gravity operator", "version", Version, "leaderElection", enableLeaderElection)
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "manager exited with an error")
 		os.Exit(1)

@@ -12,6 +12,11 @@ versioning and the format follows Keep a Changelog.
   for the container image.
 - `docs/architecture.md`, `docs/verification.md` and `docs/limits.md`.
 - `CHANGELOG.md`.
+- GitHub Actions release workflow: on a `v*` tag it runs the tests, builds the
+  manager for linux/amd64 and linux/arm64 into `tar.gz` archives with
+  `SHA256SUMS`, and attaches them to the GitHub Release.
+- `--version` on the manager. The release build stamps it with
+  `-ldflags "-X ...internal/operator.Version=<tag>"`; local builds report `dev`.
 - Sifr v7 product mark at `assets/brand/product.svg` and the horizontal lockups
   in `assets/brand/`.
 
