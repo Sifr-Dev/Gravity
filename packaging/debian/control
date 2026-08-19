@@ -1,0 +1,20 @@
+Source: gravity
+Section: admin
+Priority: optional
+Maintainer: Mohamed Salahi <264395179+mohamedsalahi@users.noreply.github.com>
+Build-Depends: golang-go (>= 1.23)
+Standards-Version: 4.7.0
+Homepage: https://github.com/Sifr-Dev/Gravity
+Vcs-Git: https://github.com/Sifr-Dev/Gravity.git
+Vcs-Browser: https://github.com/Sifr-Dev/Gravity
+Rules-Requires-Root: no
+
+Package: gravity-operator
+Architecture: any
+Depends: ca-certificates
+Description: SLO-gated progressive delivery operator for Kubernetes
+ Gravity is a Kubernetes operator that rolls a workload out through canary or
+ blue/green steps and rolls it back automatically when the error-rate or
+ p99-latency SLOs measured by Prometheus are breached.
+ .
+ This package installs the gravity-operator controller manager in /usr/bin.
