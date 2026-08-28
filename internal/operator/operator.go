@@ -21,10 +21,10 @@ import (
 	gravitymetrics "github.com/Sifr-Dev/Gravity/internal/metrics"
 )
 
-// Version is the operator's release version. Local builds report "dev"; release
-// builds stamp the tag with
+// Version is the operator's release version. It tracks the current release and
+// release builds restamp the exact tag with
 // -ldflags "-X github.com/Sifr-Dev/Gravity/internal/operator.Version=v0.2.0".
-var Version = "dev"
+var Version = "v0.2.0"
 
 // Main runs the controller manager. It is shared by the root command, which
 // is what `go install` builds, and by cmd/operator, which the container image
