@@ -85,15 +85,15 @@ Run one manager per cluster: either the `go install` binary with the CRD and
 RBAC applied, or the chart's operator Deployment. Two managers reconciling the
 same `GravityApp` objects will fight over the same Deployments.
 
-**Release status.** The published `v0.1.0` tag was cut before the root command
-existed, so `@latest` resolves to a tree without it until the next tag is
-published. On `v0.1.0` the same manager is installed from its subpackage:
+**Release status.** `v0.2.0` is the current release. It includes the root
+command, so both the tag and `@latest` install a runnable manager:
 
 ```sh
-go install github.com/Sifr-Dev/Gravity/cmd/operator@v0.1.0
+go install github.com/Sifr-Dev/Gravity@v0.2.0
 ```
 
-That binary is named `operator`.
+The resulting binary is named `Gravity`, and `gravity-operator --version`
+prints `v0.2.0` for the packaged and release builds.
 
 ## Quick start
 

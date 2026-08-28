@@ -12,6 +12,7 @@
     "prometheus",
     "opentelemetry"
   ],
+  "version": "0.2.0",
   "status": "active",
   "primary_language": "Go",
   "license": "MIT",
