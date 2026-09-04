@@ -3,9 +3,11 @@
 # Build the Gravity operator with the Go toolchain directly. The binary is
 # static and needs no helper scripts, so debhelper is intentionally not used.
 #
-# This file is the debian/rules of the package. In this repository it lives in
-# packaging/debian; stage it at the root of a source tree as debian/ (see
-# packaging/README.md) and run:
+# The binary is built from the immutable upstream v0.2.0 tag tarball rather
+# than from the tree that carries this debian/ directory, so Debian ships
+# exactly the same upstream source as the RPM, Gentoo and Nix channels. The
+# tarball is pinned by SHA-256 below and must be placed next to the unpacked
+# source tree as ../gravity_0.2.0.orig.tar.gz (see packaging/README.md):
 #
 #   dpkg-buildpackage -b -uc -us -d
 
@@ -13,25 +15,40 @@ export CGO_ENABLED := 0
 export GOTOOLCHAIN := local
 export GOFLAGS := -mod=mod
 
-# dpkg-buildpackage runs debian/rules from the source root; invoking it from
-# packaging/debian must also work.
-SOURCE_ROOT := $(if $(wildcard $(CURDIR)/go.mod),$(CURDIR),$(if $(wildcard $(CURDIR)/../../go.mod),$(abspath $(CURDIR)/../..),$(abspath $(CURDIR)/..)))
+# dpkg-buildpackage runs debian/rules from the source root, where this file has
+# been staged as debian/rules. debian/changelog is resolved explicitly so the
+# version is read correctly regardless of the working directory.
+CHANGELOG := $(if $(wildcard $(CURDIR)/debian/changelog),$(CURDIR)/debian/changelog,$(CURDIR)/changelog)
 
-VERSION := $(shell dpkg-parsechangelog -SVersion)
+VERSION := $(shell dpkg-parsechangelog -l $(CHANGELOG) -SVersion)
 UPSTREAM_VERSION := $(firstword $(subst -, ,$(VERSION)))
 ARCH := $(shell dpkg-architecture -qDEB_HOST_ARCH)
-PKGDIR := debian/gravity-operator
+PKGDIR := $(CURDIR)/debian/gravity-operator
 BINARY := $(PKGDIR)/usr/bin/gravity-operator
 LDFLAGS := -s -w -X github.com/Sifr-Dev/Gravity/internal/operator.Version=v$(UPSTREAM_VERSION)
+
+# GitHub archive tarball for the release tag, and its SHA-256.
+ORIG_TARBALL ?= $(CURDIR)/../gravity_$(UPSTREAM_VERSION).orig.tar.gz
+UPSTREAM_SHA256 := 6ceed252838d098c240e23c4e5bb40c453d173f4bea0e2c1ada9b6b584757dd8
+TAG_SRC := $(CURDIR)/debian/.tag-source/Gravity-$(UPSTREAM_VERSION)
 
 .PHONY: all build binary clean
 
 all: build
 
 build:
+	@test -f "$(ORIG_TARBALL)" || { \
+		echo "missing upstream tarball: $(ORIG_TARBALL)" >&2; \
+		echo "download https://github.com/Sifr-Dev/Gravity/archive/refs/tags/v$(UPSTREAM_VERSION).tar.gz" >&2; \
+		exit 1; \
+	}
+	@echo "$(UPSTREAM_SHA256)  $(ORIG_TARBALL)" | sha256sum -c --quiet
+	rm -rf "$(CURDIR)/debian/.tag-source"
+	mkdir -p "$(CURDIR)/debian/.tag-source"
+	tar -xzf "$(ORIG_TARBALL)" -C "$(CURDIR)/debian/.tag-source"
 	install -d $(dir $(BINARY))
-	cd $(SOURCE_ROOT) && go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" \
-		-o $(CURDIR)/$(BINARY) ./cmd/operator
+	cd $(TAG_SRC) && go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" \
+		-o $(BINARY) ./cmd/operator
 
 binary: build
 	install -d $(PKGDIR)/DEBIAN
@@ -40,4 +57,4 @@ binary: build
 		../gravity-operator_$(VERSION)_$(ARCH).deb
 
 clean:
-	rm -rf $(PKGDIR) debian/files debian/.debhelper
+	rm -rf $(PKGDIR) $(CURDIR)/debian/.tag-source $(CURDIR)/debian/files $(CURDIR)/debian/.debhelper

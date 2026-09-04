@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           gravity
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        SLO-gated progressive delivery operator for Kubernetes
 
@@ -40,5 +40,9 @@ install -Dpm 0755 bin/gravity-operator %{buildroot}%{_bindir}/gravity-operator
 %{_bindir}/gravity-operator
 
 %changelog
+* Thu Dec 03 2026 Mohamed Salahi <264395179+mohamedsalahi@users.noreply.github.com> - 0.2.0-1
+- Update to v0.2.0: --version, root command and release assets.
+- Build from the published v0.2.0 tag tarball.
+
 * Thu Dec 03 2026 Mohamed Salahi <264395179+mohamedsalahi@users.noreply.github.com> - 0.1.0-1
 - Initial RPM packaging for Fedora.
