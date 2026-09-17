@@ -98,23 +98,20 @@ Usage of .../Gravity:
   -zap-time-encoding value
 ```
 
-The published `v0.1.0` tag predates the root package. `go install
-github.com/Sifr-Dev/Gravity@latest` downloads `v0.1.0` and fails with:
-
-```text
-module github.com/Sifr-Dev/Gravity@latest found (v0.1.0), but does not contain package github.com/Sifr-Dev/Gravity
-```
-
-The same manager is installable from the tagged subpackage, which is in
-`v0.1.0`:
+The current release, `v0.2.0`, includes the root package. `go install
+github.com/Sifr-Dev/Gravity@latest` resolves to `v0.2.0` and builds the
+`Gravity` binary from the root command:
 
 ```sh
-go install github.com/Sifr-Dev/Gravity/cmd/operator@v0.1.0
+go install github.com/Sifr-Dev/Gravity@v0.2.0
 ```
 
-That produces a binary named `operator`. The root command resolves from the next
-tag. This page records the state of the published tag, not a claim that the next
-tag exists.
+The same manager is also installable from the tagged subpackage, which produces
+a binary named `operator`:
+
+```sh
+go install github.com/Sifr-Dev/Gravity/cmd/operator@v0.2.0
+```
 
 ## Cluster evidence
 
