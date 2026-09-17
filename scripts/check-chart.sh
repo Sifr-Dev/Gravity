@@ -76,7 +76,7 @@ require(spec_props["slo"]["properties"]["errorRateThreshold"]["default"] == 0.05
 dep = kinds["Deployment"][0]
 require(dep["metadata"]["name"] == "gravity", f"unexpected deployment name {dep['metadata']['name']}")
 container = dep["spec"]["template"]["spec"]["containers"][0]
-require(container["image"].endswith(":0.1.0"), f"unexpected image {container['image']}")
+require(container["image"].endswith(":0.2.0"), f"unexpected image {container['image']}")
 args = " ".join(container["args"])
 for flag in ("--leader-elect", "--metrics-bind-address", "--prometheus-timeout"):
     require(flag in args, f"operator args missing {flag}")

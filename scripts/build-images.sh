@@ -23,8 +23,8 @@ go build -trimpath -ldflags "-s -w" -o bin/loadgen ./cmd/loadgen
 go build -trimpath -ldflags "-s -w" -o bin/sample-app ./cmd/sample-app
 
 echo "==> building images"
-"$RUNTIME" build -q -f deploy/docker/Dockerfile.operator -t gravity/operator:0.1.0 .
-"$RUNTIME" build -q -f deploy/docker/Dockerfile.loadgen -t gravity/loadgen:0.1.0 .
+"$RUNTIME" build -q -f deploy/docker/Dockerfile.operator -t gravity/operator:0.2.0 .
+"$RUNTIME" build -q -f deploy/docker/Dockerfile.loadgen -t gravity/loadgen:0.2.0 .
 "$RUNTIME" build -q -f deploy/docker/Dockerfile.sample-app -t gravity/sample-app:1.0.0 .
 "$RUNTIME" build -q -f deploy/docker/Dockerfile.sample-app -t gravity/sample-app:2.0.0 .
 

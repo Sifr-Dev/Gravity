@@ -37,7 +37,7 @@ variable "operator_image_repository" {
 variable "operator_image_tag" {
   description = "Operator image tag."
   type        = string
-  default     = "0.1.0"
+  default     = "0.2.0"
 }
 
 variable "load_images" {

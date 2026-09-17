@@ -7,11 +7,11 @@ cd "$(dirname "$0")/.."
 CLUSTER=${CLUSTER:-gravity}
 RELEASE=${RELEASE:-gravity}
 NAMESPACE=${NAMESPACE:-gravity-system}
-IMAGE_TAG=${IMAGE_TAG:-0.1.0}
+IMAGE_TAG=${IMAGE_TAG:-0.2.0}
 OTEL_ENABLED=${OTEL_ENABLED:-false}
 
 echo "==> loading images into kind cluster '$CLUSTER'"
-for image in gravity/operator:"$IMAGE_TAG" gravity/sample-app:1.0.0 gravity/sample-app:2.0.0 gravity/sample-app:3.0.0 gravity/loadgen:0.1.0; do
+for image in gravity/operator:"$IMAGE_TAG" gravity/sample-app:1.0.0 gravity/sample-app:2.0.0 gravity/sample-app:3.0.0 gravity/loadgen:0.2.0; do
   kind load docker-image "$image" --name "$CLUSTER"
 done
 

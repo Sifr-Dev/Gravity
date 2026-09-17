@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 CLUSTER ?= gravity
 NAMESPACE ?= gravity-system
-IMAGE_TAG ?= 0.1.0
+IMAGE_TAG ?= 0.2.0
 GO ?= go
 HELM ?= helm
 TERRAFORM ?= terraform
