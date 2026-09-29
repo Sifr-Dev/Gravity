@@ -21,7 +21,7 @@ AUR is intentionally not provided.
 | openSUSE  | `opensuse/gravity.spec`                      | 0.2.0-0   | `gravity-0.2.0-0.x86_64.rpm` | Built from the tag, `rpm -qpl` verified |
 | Gentoo    | `gentoo/gravity-0.2.0.ebuild` + `Manifest`   | 0.2.0     | ebuild                        | Manifest hashes and module closure verified offline; `emerge` not run (host is not Gentoo) |
 | Nix       | `nix/default.nix`                            | 0.2.0     | `gravity-operator` derivation | Built with nixpkgs 25.11, `--version` verified |
-| AUR       | —                                            | —         | —                             | Not provided |
+| AUR       | n/a                                          | n/a       | n/a                           | Not provided |
 
 On Debian the source package is `gravity` and the binary package is
 `gravity-operator`; on RPM and Gentoo the package is `gravity` and the command
@@ -133,9 +133,9 @@ nix-build -E 'with import <nixpkgs> {}; callPackage ./packaging/nix { }'
 The expression is `callPackage`-shaped and does not pin nixpkgs itself.
 Verification used nixpkgs `nixos-25.11`. Two hashes are pinned:
 
-- `src` — `sha256-yPZ2+xupxtgqf6bJk44tvVZzg5WKhsO1nQ47sjdSbmw=` (fetchzip/NAR
+- `src`: `sha256-yPZ2+xupxtgqf6bJk44tvVZzg5WKhsO1nQ47sjdSbmw=` (fetchzip/NAR
   hash of the tag tarball, not the tarball's own SHA-256)
-- `vendorHash` — `sha256-PKdhiO1gqGvXOGslrJcblaQsA5qjCCFT49gyeMPt1d8=`
+- `vendorHash`: `sha256-PKdhiO1gqGvXOGslrJcblaQsA5qjCCFT49gyeMPt1d8=`
   (unchanged: `go.mod` and `go.sum` did not change between v0.1.0 and v0.2.0)
 
 To move to a new tag, update `version`, refresh `src` with
@@ -217,7 +217,7 @@ the `v0.2.0` tag tarball.
   builds resolve Go modules over the network; distribution build systems are
   offline, so a real submission needs vendored modules
   (`go mod vendor` in the source tarball, `obs-service-go_modules`, or an
-  equivalent) — that is a packaging-policy change, not covered here.
+  equivalent). That is a packaging-policy change, not covered here.
 - Gentoo: no `emerge`, `pkgcheck` or actual distfile fetch through
   `mirror://goproxy`; only the hash and offline closure checks above.
 - Nix: built against nixpkgs 25.11 only, not `nixpkgs-unstable`, and not
