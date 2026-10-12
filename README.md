@@ -214,7 +214,8 @@ flowchart LR
 ```
 
 The full loop, state machine and rollback trigger are in
-[`docs/architecture.md`](docs/architecture.md).
+[`docs/architecture.md`](docs/architecture.md). The same documents in Arabic are
+in [`docs/ar/`](docs/ar/).
 
 ## Verification
 

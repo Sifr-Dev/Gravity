@@ -1,5 +1,7 @@
 # Architecture
 
+**English** | [العربية](ar/architecture.md)
+
 Gravity is a controller-runtime operator. One `GravityApp` names a stateless
 HTTP image and the rules for releasing it. The operator owns a stable
 Deployment and Service, creates a second Deployment while a release is in
