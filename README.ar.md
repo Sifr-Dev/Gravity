@@ -201,7 +201,8 @@ flowchart LR
 ```
 
 الحلقة الكاملة وآلة الحالة ومُشغِّل التراجع في
-[`docs/architecture.md`](docs/architecture.md).
+[`docs/architecture.md`](docs/architecture.md). والمستندات نفسها بالعربية في
+[`docs/ar/`](docs/ar/).
 
 ## التحقق
 
