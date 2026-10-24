@@ -127,8 +127,8 @@ startRelease
 
 ثلاثة أحداث تستدعي `failRelease`:
 
-1. `consecutiveFailures >= slo.failureLimit`. العيّنة الناجحة تصفّر العدّاد، فالحد
-   يعد المخالفات المتتالية.
+1. `consecutiveFailures >= slo.failureLimit`. العيّنة الناجحة تصفّر العدّاد، فالحدّ
+   يعدّ المخالفات المتتالية.
 2. انتهاء مهلة التحليل دون عيّنة ناجحة حاسمة. ويشمل ذلك حالة عدم إجابة
    Prometheus أصلًا.
 3. انتهاء ميزانية الإصدار كله. `rolloutBudget` مجموع مكوث كل خطوة، و
@@ -143,7 +143,7 @@ startRelease
 تنفّذ `failRelease` الخطوات نفسها لكل محفّز:
 
 1. في blue/green، إعادة محدِّد الخدمة إلى `stable`.
-2. ضمان تشغيل عملية النشر المستقرة لـ `status.stableImage` بعدد النسخ كاملًا.
+2. ضمان تشغيل عملية النشر المستقرة لـ `status.stableImage` بعدد النسخ الكامل.
 3. حذف عمليات نشر canary وgreen.
 4. مسح الإصدار الجاري وصورة الهدف.
 5. ضبط `status.lastFailedImage` و`status.lastFailureReason`، وزيادة
@@ -181,7 +181,7 @@ Prometheus مؤقتًا حسب نقطة النهاية ومجموعة الاست
 | `Initializing` | عملية النشر المستقرة الأولى موجودة وليست جاهزة بالكامل |
 | `Progressing` | إصدار جارٍ، أو عملية النشر المستقرة تتوسع |
 | `Healthy` | كل نسخة مضبوطة جاهزة على الصورة المستقرة |
-| `Degraded` | تُراجع إصدار، أو تُحتجز صورة فاشلة |
+| `Degraded` | أُرجِع إصدار، أو احتُجزت صورة فاشلة |
 | `Failed` | المواصفة غير صالحة |
 
 الشروط (Conditions) هي `Available` و`Progressing` و`SLOBreached` و`RolledBack`.
@@ -194,7 +194,7 @@ Prometheus مؤقتًا حسب نقطة النهاية ومجموعة الاست
 
 ## التزامن
 
-يستخدم المدير العامل المفرد الافتراضي في controller-runtime لمتحكّم
+يستخدم المدير عامل controller-runtime الافتراضي الواحد لمتحكّم
 `GravityApp`. و`-leader-elect` متاح ويستخدم عقد الإجارة `gravity.sifr.dev`.
 وRBAC والمراقبة على مستوى العنقود كله.
 
