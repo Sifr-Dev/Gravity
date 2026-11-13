@@ -9,3 +9,6 @@ kubeconfig
 .DS_Store
 
 /sample-app
+
+# generated dependencies
+node_modules/
