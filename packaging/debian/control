@@ -1,7 +1,7 @@
 Source: gravity
 Section: admin
 Priority: optional
-Maintainer: Mohamed Salahy <264395179+mohamedsalahi@users.noreply.github.com>
+Maintainer: Mohamed Salahy <salahy@tutanota.com>
 Build-Depends: golang-go (>= 1.23)
 Standards-Version: 4.7.0
 Homepage: https://github.com/Sifr-Dev/Gravity

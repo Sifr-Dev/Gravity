@@ -40,9 +40,9 @@ install -Dpm 0755 bin/gravity-operator %{buildroot}%{_bindir}/gravity-operator
 %{_bindir}/gravity-operator
 
 %changelog
-* Thu Dec 03 2026 Mohamed Salahy <264395179+mohamedsalahi@users.noreply.github.com> - 0.2.0-1
+* Thu Dec 03 2026 Mohamed Salahy <salahy@tutanota.com> - 0.2.0-1
 - Update to v0.2.0: --version, root command and release assets.
 - Build from the published v0.2.0 tag tarball.
 
-* Thu Dec 03 2026 Mohamed Salahy <264395179+mohamedsalahi@users.noreply.github.com> - 0.1.0-1
+* Thu Dec 03 2026 Mohamed Salahy <salahy@tutanota.com> - 0.1.0-1
 - Initial RPM packaging for Fedora.
