@@ -5,7 +5,7 @@ gravity (0.2.0-1) unstable; urgency=medium
     packaging tree, so every distribution channel ships identical source.
   * The manager now supports --version and reports v0.2.0.
 
- -- Mohamed Salahy <264395179+mohamedsalahi@users.noreply.github.com>  Thu, 03 Dec 2026 01:30:00 +0200
+ -- Mohamed Salahy <salahy@tutanota.com>  Thu, 03 Dec 2026 01:30:00 +0200
 
 gravity (0.1.0-1) unstable; urgency=medium
 
@@ -13,4 +13,4 @@ gravity (0.1.0-1) unstable; urgency=medium
   * Installs the statically linked gravity-operator controller manager in
     /usr/bin.
 
- -- Mohamed Salahy <264395179+mohamedsalahi@users.noreply.github.com>  Thu, 03 Dec 2026 01:30:00 +0200
+ -- Mohamed Salahy <salahy@tutanota.com>  Thu, 03 Dec 2026 01:30:00 +0200
