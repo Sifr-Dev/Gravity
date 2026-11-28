@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go build and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l $(find . -name '*.go' -not -path './vendor/*'))
+          if [ -n "$unformatted" ]; then
+            echo "unformatted files:"; echo "$unformatted"; exit 1
+          fi
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test ./... -race -count=1
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.2
+      - run: helm lint charts/gravity
+      - run: helm template gravity charts/gravity --namespace gravity-system --include-crds > /dev/null
+      - run: ./scripts/check-chart.sh
+      - name: Install helm-unittest
+        id: unittest
+        run: |
+          if helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "helm-unittest could not be installed; the assert-based chart check above is the gate"
+          fi
+      - name: helm unittest
+        if: steps.unittest.outputs.available == 'true'
+        run: helm unittest charts/gravity
+
+  terraform:
+    name: Terraform module
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+      - run: terraform -chdir=terraform fmt -check -recursive
+      - run: terraform -chdir=terraform init -backend=false -input=false
+      - run: terraform -chdir=terraform validate
+
+  manifests:
+    name: Manifests and observability
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml
+      - run: python3 scripts/validate-manifests.py
+      - name: promtool check rules
+        run: |
+          docker run --rm -v "$PWD/observability/prometheus:/rules:ro" \
+            prom/prometheus:v2.55.1 promtool check rules /rules/rules.yaml

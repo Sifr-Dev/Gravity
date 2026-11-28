@@ -1,0 +1,57 @@
+suite: operator workload
+templates:
+  - templates/deployment.yaml
+  - templates/serviceaccount.yaml
+  - templates/metrics-service.yaml
+tests:
+  - it: renders a single operator deployment with health probes
+    template: templates/deployment.yaml
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: gravity
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/sifr-dev/gravity-operator:0.1.0
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /readyz
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: gravity
+
+  - it: honours image overrides
+    template: templates/deployment.yaml
+    set:
+      image.repository: gravity/operator
+      image.tag: dev
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: gravity/operator:dev
+
+  - it: renders the metrics service
+    template: templates/metrics-service.yaml
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: gravity-metrics
+      - equal:
+          path: spec.ports[0].port
+          value: 8081
+
+  - it: creates a service account by default
+    template: templates/serviceaccount.yaml
+    asserts:
+      - isKind:
+          of: ServiceAccount
+      - equal:
+          path: metadata.name
+          value: gravity
