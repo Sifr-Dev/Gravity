@@ -1,0 +1,246 @@
+
+############################################################
+# 1. baseline: stable version
+############################################################
+NAME     PHASE     STABLE                     TARGET   WEIGHT   ROLLBACKS   AGE
+sample   Healthy   gravity/sample-app:1.0.0                                 36s
+NAME                            READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/sample-stable   4/4     4            4           35s
+
+NAME                    TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)   AGE
+service/sample          ClusterIP   10.96.143.50    <none>        80/TCP    36s
+service/sample-canary   ClusterIP   10.96.230.191   <none>        80/TCP    35s
+service/sample-stable   ClusterIP   10.96.220.70    <none>        80/TCP    36s
+
+NAME                                READY   STATUS    RESTARTS   AGE
+pod/sample-stable-9454c78c7-ldtnt   1/1     Running   0          35s
+pod/sample-stable-9454c78c7-lvg49   1/1     Running   0          35s
+pod/sample-stable-9454c78c7-smvnh   1/1     Running   0          35s
+pod/sample-stable-9454c78c7-vglvp   1/1     Running   0          35s
+
+############################################################
+# 2. promote sample-app:2.0.0 through the canary steps
+############################################################
+gravityapp.gravity.sifr.dev/sample patched
+gravityapp.gravity.sifr.dev/sample condition met
+NAME     PHASE         STABLE                     TARGET                     WEIGHT   ROLLBACKS   AGE
+sample   Progressing   gravity/sample-app:1.0.0   gravity/sample-app:2.0.0   25                   36s
+gravityapp.gravity.sifr.dev/sample condition met
+Healthy
+stable gravity/sample-app:2.0.0 serving traffic with 4/4 ready replicas
+within SLO: error rate 0.0000 <= 0.1000, p99 5.0ms <= 400.0ms over 192 requests
+NAME     PHASE     STABLE                     TARGET   WEIGHT   ROLLBACKS   AGE
+sample   Healthy   gravity/sample-app:2.0.0                                 90s
+
+############################################################
+# 3. roll out the faulty build sample-app:3.0.0 (90% 5xx, 700ms)
+############################################################
+gravityapp.gravity.sifr.dev/sample patched
+gravityapp.gravity.sifr.dev/sample condition met
+NAME     PHASE         STABLE                     TARGET                     WEIGHT   ROLLBACKS   AGE
+sample   Progressing   gravity/sample-app:2.0.0   gravity/sample-app:3.0.0   25                   91s
+NAME                             READY   STATUS              RESTARTS   AGE   IP            NODE                    NOMINATED NODE   READINESS GATES
+sample-canary-5476f59979-vm2zz   0/1     ContainerCreating   0          1s    <none>        gravity-control-plane   <none>           <none>
+sample-canary-7866dc9d49-khpbn   0/1     Completed           0          35s   10.244.0.75   gravity-control-plane   <none>           <none>
+sample-canary-7866dc9d49-krgzt   0/1     Completed           0          15s   10.244.0.76   gravity-control-plane   <none>           <none>
+sample-canary-7866dc9d49-kxvld   0/1     Completed           0          55s   10.244.0.74   gravity-control-plane   <none>           <none>
+sample-canary-7866dc9d49-wwgq6   0/1     Completed           0          15s   10.244.0.77   gravity-control-plane   <none>           <none>
+sample-stable-774b856959-6s82k   1/1     Running             0          4s    10.244.0.81   gravity-control-plane   <none>           <none>
+sample-stable-774b856959-ptfmn   1/1     Running             0          4s    10.244.0.78   gravity-control-plane   <none>           <none>
+sample-stable-774b856959-slv2f   1/1     Running             0          4s    10.244.0.80   gravity-control-plane   <none>           <none>
+sample-stable-774b856959-xf594   1/1     Terminating         0          4s    10.244.0.79   gravity-control-plane   <none>           <none>
+
+############################################################
+# 4. wait for the SLO-gated rollback
+############################################################
+gravityapp.gravity.sifr.dev/sample condition met
+apiVersion: gravity.sifr.dev/v1alpha1
+kind: GravityApp
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"gravity.sifr.dev/v1alpha1","kind":"GravityApp","metadata":{"annotations":{},"labels":{"app.kubernetes.io/part-of":"gravity-demo"},"name":"sample","namespace":"default"},"spec":{"canary":{"steps":[{"analysis":true,"pause":"20s","weight":25},{"analysis":true,"pause":"20s","weight":50},{"analysis":false,"pause":"10s","weight":100}]},"historyLimit":10,"image":"gravity/sample-app:1.0.0","port":8080,"replicas":4,"rollbackOnFailure":true,"servicePort":80,"slo":{"analysisInterval":"5s","analysisTimeout":"90s","endpoint":"http://gravity-prometheus.gravity-system.svc:9090","errorRateThreshold":0.1,"failureLimit":2,"latencyP99ThresholdMs":400,"minRequests":20,"provider":"prometheus","window":"20s"},"strategy":"canary"}}
+  creationTimestamp: "2026-11-28T20:29:28Z"
+  finalizers:
+  - gravity.sifr.dev/finalizer
+  generation: 4
+  labels:
+    app.kubernetes.io/part-of: gravity-demo
+  name: sample
+  namespace: default
+  resourceVersion: "9421"
+  uid: b67988a9-1244-45e2-b8e5-292864f52ce6
+spec:
+  canary:
+    steps:
+    - analysis: true
+      pause: 20s
+      weight: 25
+    - analysis: true
+      pause: 20s
+      weight: 50
+    - analysis: false
+      pause: 10s
+      weight: 100
+  historyLimit: 10
+  image: gravity/sample-app:3.0.0
+  port: 8080
+  replicas: 4
+  resources: {}
+  rollbackOnFailure: true
+  servicePort: 80
+  slo:
+    analysisInterval: 5s
+    analysisTimeout: 1m30s
+    endpoint: http://gravity-prometheus.gravity-system.svc:9090
+    errorRateThreshold: 0.1
+    failureLimit: 2
+    latencyP99ThresholdMs: 400
+    minRequests: 20
+    provider: prometheus
+    queries: {}
+    window: 20s
+  strategy: canary
+status:
+  conditions:
+  - lastTransitionTime: "2026-11-28T20:29:30Z"
+    message: 3 stable replicas ready after rollback
+    observedGeneration: 4
+    reason: ReplicasAvailable
+    status: "True"
+    type: Available
+  - lastTransitionTime: "2026-11-28T20:31:24Z"
+    message: 'rolled back gravity/sample-app:3.0.0 to gravity/sample-app:2.0.0: SLO
+      breach: error rate 0.8421 exceeds threshold 0.1000; p99 latency 995.0ms exceeds
+      threshold 400.0ms'
+    observedGeneration: 4
+    reason: RolledBack
+    status: "False"
+    type: Progressing
+  - lastTransitionTime: "2026-11-28T20:31:24Z"
+    message: 'SLO breach: error rate 0.8421 exceeds threshold 0.1000; p99 latency
+      995.0ms exceeds threshold 400.0ms'
+    observedGeneration: 4
+    reason: AnalysisFailed
+    status: "True"
+    type: SLOBreached
+  - lastTransitionTime: "2026-11-28T20:31:24Z"
+    message: 'rolled back gravity/sample-app:3.0.0 to gravity/sample-app:2.0.0: SLO
+      breach: error rate 0.8421 exceeds threshold 0.1000; p99 latency 995.0ms exceeds
+      threshold 400.0ms'
+    observedGeneration: 4
+    reason: AutomaticRollback
+    status: "True"
+    type: RolledBack
+  history:
+  - completedAt: "2026-11-28T20:31:24Z"
+    image: gravity/sample-app:3.0.0
+    outcome: rolledBack
+    reason: 'SLO breach: error rate 0.8421 exceeds threshold 0.1000; p99 latency 995.0ms
+      exceeds threshold 400.0ms'
+    startedAt: "2026-11-28T20:30:58Z"
+  - completedAt: "2026-11-28T20:30:58Z"
+    image: gravity/sample-app:2.0.0
+    outcome: promoted
+    reason: all canary steps passed their SLO gates
+    startedAt: "2026-11-28T20:30:04Z"
+  lastAnalysis:
+    errorRate: 0.8421052631578947
+    latencyP99Ms: 995.0000000000001
+    message: 'SLO breach: error rate 0.8421 exceeds threshold 0.1000; p99 latency
+      995.0ms exceeds threshold 400.0ms'
+    passed: false
+    requests: 45.1098
+    time: "2026-11-28T20:31:24Z"
+    track: canary
+  lastFailedImage: gravity/sample-app:3.0.0
+  lastFailureReason: 'SLO breach: error rate 0.8421 exceeds threshold 0.1000; p99
+    latency 995.0ms exceeds threshold 400.0ms'
+  message: 'rolled back gravity/sample-app:3.0.0 to gravity/sample-app:2.0.0: SLO
+    breach: error rate 0.8421 exceeds threshold 0.1000; p99 latency 995.0ms exceeds
+    threshold 400.0ms'
+  observedGeneration: 4
+  phase: Degraded
+  rollbackCount: 1
+  serviceName: sample
+  stableImage: gravity/sample-app:2.0.0
+  stableReplicas: 3
+  totalReplicas: 4
+
+############################################################
+# 5. after rollback: traffic is back on the stable image
+############################################################
+NAME                            READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/sample-stable   3/4     4            3           115s
+
+NAME                    TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)   AGE
+service/sample          ClusterIP   10.96.143.50    <none>        80/TCP    116s
+service/sample-canary   ClusterIP   10.96.230.191   <none>        80/TCP    115s
+service/sample-stable   ClusterIP   10.96.220.70    <none>        80/TCP    116s
+
+NAME                                 READY   STATUS              RESTARTS   AGE
+pod/sample-canary-5476f59979-vm2zz   1/1     Terminating         0          26s
+pod/sample-canary-5476f59979-vzn77   0/1     Terminating         0          0s
+pod/sample-stable-774b856959-6s82k   1/1     Running             0          29s
+pod/sample-stable-774b856959-gqj6t   0/1     Terminating         0          0s
+pod/sample-stable-774b856959-pg2cn   0/1     ContainerCreating   0          0s
+pod/sample-stable-774b856959-ptfmn   1/1     Running             0          29s
+pod/sample-stable-774b856959-slv2f   1/1     Running             0          29s
+NAME     PHASE      STABLE                     TARGET   WEIGHT   ROLLBACKS   AGE
+sample   Degraded   gravity/sample-app:2.0.0                     1           116s
+
+############################################################
+# 6. release events
+############################################################
+15m         Normal    DeploymentUpdated   gravityapp/sample   converged deployment sample-canary
+14m         Normal    DeploymentUpdated   gravityapp/sample   converged deployment sample-stable
+14m         Normal    ReleasePromoted     gravityapp/sample   promoted gravity/sample-app:2.0.0: all canary steps passed their SLO gates
+14m         Normal    ReleaseStarted      gravityapp/sample   rolling out gravity/sample-app:3.0.0 with canary strategy (step 1/3, weight 25%)
+14m         Normal    DeploymentCreated   gravityapp/sample   created deployment sample-canary for gravity/sample-app:3.0.0
+14m         Warning   SLOBreach           gravityapp/sample   SLO breach: error rate 1.0000 exceeds threshold 0.1000; p99 latency 995.0ms exceeds threshold 400.0ms (breach 1/2)
+9m          Normal    DeploymentCreated   gravityapp/sample   created deployment sample-stable for gravity/sample-app:1.0.0
+8m55s       Normal    ReleaseStarted      gravityapp/sample   rolling out gravity/sample-app:2.0.0 with canary strategy (step 1/3, weight 25%)
+8m55s       Normal    DeploymentCreated   gravityapp/sample   created deployment sample-canary for gravity/sample-app:2.0.0
+8m33s       Normal    StepAdvanced        gravityapp/sample   step 1/3 passed (within SLO: error rate 0.0000 <= 0.1000, p99 5.0ms <= 400.0ms over 152 requests); weight 50%
+8m33s       Normal    StepAdvanced        gravityapp/sample   step 1/3 passed (within SLO: error rate 0.0000 <= 0.1000, p99 5.0ms <= 400.0ms over 153 requests); weight 50%
+8m11s       Normal    StepAdvanced        gravityapp/sample   step 2/3 passed (within SLO: error rate 0.0000 <= 0.1000, p99 5.0ms <= 400.0ms over 350 requests); weight 100%
+8m11s       Normal    DeploymentUpdated   gravityapp/sample   converged deployment sample-canary
+7m58s       Normal    DeploymentUpdated   gravityapp/sample   converged deployment sample-stable
+7m55s       Normal    ReleasePromoted     gravityapp/sample   promoted gravity/sample-app:2.0.0: all canary steps passed their SLO gates
+116s        Normal    ReleaseStarted      gravityapp/sample   rolling out gravity/sample-app:1.0.0 with canary strategy (step 1/3, weight 25%)
+116s        Normal    DeploymentUpdated   gravityapp/sample   converged deployment sample-stable
+116s        Normal    DeploymentCreated   gravityapp/sample   created deployment sample-canary for gravity/sample-app:1.0.0
+115s        Normal    DeploymentCreated   gravityapp/sample   created deployment sample-stable for gravity/sample-app:1.0.0
+80s         Normal    ReleaseStarted      gravityapp/sample   rolling out gravity/sample-app:2.0.0 with canary strategy (step 1/3, weight 25%)
+80s         Normal    DeploymentCreated   gravityapp/sample   created deployment sample-canary for gravity/sample-app:2.0.0
+60s         Normal    StepAdvanced        gravityapp/sample   step 1/3 passed (within SLO: error rate 0.0000 <= 0.1000, p99 5.0ms <= 400.0ms over 136 requests); weight 50%
+40s         Normal    StepAdvanced        gravityapp/sample   step 2/3 passed (within SLO: error rate 0.0000 <= 0.1000, p99 5.0ms <= 400.0ms over 192 requests); weight 100%
+40s         Normal    DeploymentUpdated   gravityapp/sample   converged deployment sample-canary
+26s         Normal    DeploymentUpdated   gravityapp/sample   converged deployment sample-stable
+26s         Normal    ReleasePromoted     gravityapp/sample   promoted gravity/sample-app:2.0.0: all canary steps passed their SLO gates
+26s         Normal    ReleaseStarted      gravityapp/sample   rolling out gravity/sample-app:3.0.0 with canary strategy (step 1/3, weight 25%)
+26s         Normal    DeploymentCreated   gravityapp/sample   created deployment sample-canary for gravity/sample-app:3.0.0
+0s          Warning   SLOBreach           gravityapp/sample   SLO breach: error rate 0.8421 exceeds threshold 0.1000; p99 latency 995.0ms exceeds threshold 400.0ms (breach 1/2)
+0s          Warning   SLOBreach           gravityapp/sample   SLO breach: error rate 0.8421 exceeds threshold 0.1000; p99 latency 995.0ms exceeds threshold 400.0ms (breach 2/2)
+
+############################################################
+# 7. operator log
+############################################################
+{"level":"info","ts":"2026-11-28T20:29:22.707Z","logger":"setup","msg":"starting Gravity operator","leaderElection":false}
+{"level":"info","ts":"2026-11-28T20:29:22.707Z","logger":"controller-runtime.metrics","msg":"Starting metrics server"}
+{"level":"info","ts":"2026-11-28T20:29:22.707Z","msg":"starting server","name":"health probe","addr":"[::]:8080"}
+{"level":"info","ts":"2026-11-28T20:29:22.707Z","logger":"controller-runtime.metrics","msg":"Serving metrics server","bindAddress":":8081","secure":false}
+{"level":"info","ts":"2026-11-28T20:29:22.707Z","msg":"Starting EventSource","controller":"gravityapp","controllerGroup":"gravity.sifr.dev","controllerKind":"GravityApp","source":"kind source: *v1alpha1.GravityApp"}
+{"level":"info","ts":"2026-11-28T20:29:22.707Z","msg":"Starting EventSource","controller":"gravityapp","controllerGroup":"gravity.sifr.dev","controllerKind":"GravityApp","source":"kind source: *v1.Deployment"}
+{"level":"info","ts":"2026-11-28T20:29:22.707Z","msg":"Starting EventSource","controller":"gravityapp","controllerGroup":"gravity.sifr.dev","controllerKind":"GravityApp","source":"kind source: *v1.Service"}
+{"level":"info","ts":"2026-11-28T20:29:22.707Z","msg":"Starting Controller","controller":"gravityapp","controllerGroup":"gravity.sifr.dev","controllerKind":"GravityApp"}
+{"level":"info","ts":"2026-11-28T20:29:22.819Z","msg":"Starting workers","controller":"gravityapp","controllerGroup":"gravity.sifr.dev","controllerKind":"GravityApp","worker count":1}
+
+############################################################
+# 8. Prometheus evidence for the breached canary
+############################################################
+Peak canary error ratio and p99 during the failed release:
+{} => 0.8421052631578948 @[1795897884.863]
+{} => 0.995 @[1795897884.989]
+Peak stable error ratio over the same window (should stay near zero):
+
