@@ -5,15 +5,16 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "gravity.labels" . | nindent 4 }}
+    app.kubernetes.io/component: operator
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      {{- include "gravity.selectorLabels" . | nindent 6 }}
+      {{- include "gravity.operatorSelectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "gravity.selectorLabels" . | nindent 8 }}
+        {{- include "gravity.operatorSelectorLabels" . | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

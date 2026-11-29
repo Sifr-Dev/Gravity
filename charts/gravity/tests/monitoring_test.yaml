@@ -1,4 +1,7 @@
 suite: monitoring resources
+release:
+  name: gravity
+  namespace: gravity-system
 templates:
   - templates/servicemonitor.yaml
   - templates/podmonitor.yaml
