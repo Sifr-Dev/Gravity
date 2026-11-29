@@ -30,10 +30,11 @@ fi
 
 if command -v terraform >/dev/null 2>&1; then
   run terraform -chdir=terraform fmt -check -recursive
-  if [[ -d terraform/.terraform ]]; then
+  if [[ -f terraform/.terraform.lock.hcl ]]; then
     run terraform -chdir=terraform validate
   else
-    echo "terraform has not been initialised; run 'terraform -chdir=terraform init -backend=false'"
+    echo "terraform init has not completed; run 'terraform -chdir=terraform init -backend=false'"
+    status=1
   fi
 else
   echo "terraform not found; skipping terraform checks"
@@ -44,9 +45,10 @@ run python3 scripts/validate-manifests.py
 
 if command -v promtool >/dev/null 2>&1; then
   run promtool check rules observability/prometheus/rules.yaml
-elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  run docker run --rm -v "$PWD/observability/prometheus:/rules:ro" \
-    prom/prometheus:v2.55.1 promtool check rules /rules/rules.yaml
+elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
+  && docker image inspect prom/prometheus:v2.55.1 >/dev/null 2>&1; then
+  run docker run --rm --entrypoint promtool -v "$PWD/observability/prometheus:/rules:ro" \
+    prom/prometheus:v2.55.1 check rules /rules/rules.yaml
 else
   echo "promtool unavailable; skipping Prometheus rule syntax check"
 fi

@@ -43,10 +43,10 @@ jobs:
       - name: Install helm-unittest
         id: unittest
         run: |
-          if helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false; then
+          if timeout 300 helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
-            echo "helm-unittest could not be installed; the assert-based chart check above is the gate"
+            echo "helm-unittest could not be installed; scripts/check-chart.sh is the gating chart test"
           fi
       - name: helm unittest
         if: steps.unittest.outputs.available == 'true'
@@ -76,5 +76,5 @@ jobs:
       - run: python3 scripts/validate-manifests.py
       - name: promtool check rules
         run: |
-          docker run --rm -v "$PWD/observability/prometheus:/rules:ro" \
-            prom/prometheus:v2.55.1 promtool check rules /rules/rules.yaml
+          docker run --rm --entrypoint promtool -v "$PWD/observability/prometheus:/rules:ro" \
+            prom/prometheus:v2.55.1 check rules /rules/rules.yaml
