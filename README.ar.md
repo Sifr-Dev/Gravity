@@ -2,15 +2,23 @@
 
 # Gravity
 
-**تسليم تدريجي مُقيَّد بـ SLO على Kubernetes: مشغّل (operator) بـ Go يُدحرج حمولة ويب بلا حالة عبر خطوات canary أو blue/green ويُرجعها تلقائيًا حين يتجاوز معدّل الأخطاء أو زمن الاستجابة بواباتِه.**
-
-<img src="assets/negative-mark.svg" alt="Negative" width="64" height="64">
-
 [English](README.md) | **العربية**
+
+مشغّل (operator) لـ Kubernetes ينشر تطبيق ويب خطوة بخطوة ويتراجع عنه تلقائيًا إذا
+ساء معدل الأخطاء أو زمن الاستجابة. تعلن مورد `GravityApp` (الصورة وعدد النسخ
+وخطوات حركة المرور وحدود SLO). ينشئ Gravity الـ Deployments والخدمات، ويقدّم
+النسخة التجريبية (canary)، ويفحص Prometheus قبل كل خطوة، ويعود إلى آخر صورة
+سليمة عند تجاوز أي حد.
 
 [![CI](https://github.com/Sifr-Dev/Gravity/actions/workflows/ci.yml/badge.svg)](https://github.com/Sifr-Dev/Gravity/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+يحتاج إلى عنقود Kubernetes وPrometheus. يستخدم البدء السريع Docker أو Podman
+وkind وkubectl وHelm 3.14+ وGo 1.23+.
+
+تُقسَّم حركة المرور بنسبة النسخ خلف خدمة واحدة، فالأوزان تقريبية. لا شبكة خدمات
+(service mesh)، وPrometheus هو مصدر المقاييس الوحيد.
 
 ## ما هو
 
@@ -92,10 +100,18 @@ flowchart LR
 5. بعد الخطوة الأخيرة، تحديث عملية النشر المستقرة وانتظار كل الحاويات على القالب
    الجديد قبل الإبلاغ `Healthy`.
 
-## البدء السريع (kind)
+## التثبيت
 
-المتطلبات المسبقة: Docker (أو Podman)، و`kind`، و`kubectl`، و`helm` 3.14+، وGo
-1.23+.
+لعنقود حقيقي، ثبّت المخطط:
+
+```bash
+helm install gravity ./charts/gravity
+```
+
+جرّبه محليًا أولًا بتدفّق kind أدناه. العرض التجريبي (`./scripts/demo.sh`) يرقّي
+النسخة 2.0.0 ثم ينشر النسخة 3.0.0 المعيبة عمدًا ليتراجع عنها Gravity.
+
+## البدء السريع (kind)
 
 ```bash
 make images                 # build operator, sample app (1.0.0, 2.0.0, faulty 3.0.0), loadgen
@@ -129,10 +145,7 @@ kubectl get gapp sample -o jsonpath='{.status.phase}{"\n"}{.status.lastFailureRe
 
 ## التحقق
 
-أوامر شُغِّلت على هذا الجهاز (Arch Linux، النواة 7.3.4، Go 1.27.4، Helm 4.3.2،
-Terraform 1.17.2، kind 0.33.0، kubectl 1.37.3، Kubernetes v1.37.0):
-
-| الفحص | الأمر | النتيجة المرصودة |
+| الفحص | الأمر | النتيجة |
 |---|---|---|
 | التنسيق | `gofmt -l .` | لا مخرجات |
 | Vet | `go vet ./...` | نجاح |
@@ -161,20 +174,13 @@ Prometheus).
 
 ### دليل النشر
 
-> **الحالة:** النشر **مُتحقَّق منه على المضيف الحالي** بعد ترقية النظام. حُلّ
-> تعارض النواة/الوحدة السابق بإعادة التشغيل إلى `7.3.6-zen1-1-zen`؛ ويُحفظ نصّ
-> العائق القديم في
-> [`evidence/environment-blocker.txt`](evidence/environment-blocker.txt).
-> في 2026-11-29، مع Docker 29.10.1، وkind وkubectl مثبَّتَين، أُعيد بناء الصور،
-> وحُمِّلت في عنقود `kind-gravity`، وثُبِّت المخطط، ونُشرت حمولة العرض، والتقط
-> `./scripts/demo.sh` ترقية حقيقية إلى 2.0.0 تلتها تراجع مُقيَّد بـ SLO للنسخة
-> المعطوبة 3.0.0. والنصّ الحرفي هو
-> [`evidence/deploy-verified.txt`](evidence/deploy-verified.txt): شرط التراجع
-> `RolledBack`، وتراجعان، ونسبة أخطاء canary القصوى 0.876 / p99 0.995 من
-> Prometheus. وكل الفحوص غير العنقودية تنجح أيضًا على هذا المضيف.
+النصّ الحرفي في
+[`evidence/deploy-verified.txt`](evidence/deploy-verified.txt): ترقية 2.0.0 عبر
+خطوات 25/50/100%، ثم تراجع حقيقي مُقيَّد بـ SLO للنسخة المعطوبة 3.0.0، مع شرط
+التراجع `RolledBack` ونسبة أخطاء canary القصوى 0.876 / p99 0.995 من Prometheus.
+وبقية الفحوص أعلاه تعمل خارج العنقود أيضًا.
 
-أُنشئ العنقود بـ `kind` باستخدام Docker 29.10.1 وصورة `kindest/node:v1.37.0`.
-وعمل المشغّل بنسخة واحدة.
+أُنشئ العنقود بـ `kind` وصورة `kindest/node:v1.37.0`. وعمل المشغّل بنسخة واحدة.
 
 دحرجة سليمة للنسخة الأولى:
 
@@ -283,7 +289,7 @@ evidence/                     real command output from the local cluster
   مصادقة، متعمَّدة. لا تعرّضها أبدًا.
 - **لا يُنشأ PodDisruptionBudget ولا HPA ولا سياسة شبكة** للحمولات.
 
-## خطة العمل (غير مُنفَّذة)
+## ما لا يفعله
 
 - تقسيم مرور دقيق عبر موجّه خفيف أو Gateway API.
 - تحليل مقارن بين المستقر وcanary وبوابة معدّل حرق متعددة النوافذ.
