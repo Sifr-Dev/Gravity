@@ -1,0 +1,43 @@
+#!/usr/bin/make -f
+#
+# Build the Gravity operator with the Go toolchain directly. The binary is
+# static and needs no helper scripts, so debhelper is intentionally not used.
+#
+# This file is the debian/rules of the package. In this repository it lives in
+# packaging/debian; stage it at the root of a source tree as debian/ (see
+# packaging/README.md) and run:
+#
+#   dpkg-buildpackage -b -uc -us -d
+
+export CGO_ENABLED := 0
+export GOTOOLCHAIN := local
+export GOFLAGS := -mod=mod
+
+# dpkg-buildpackage runs debian/rules from the source root; invoking it from
+# packaging/debian must also work.
+SOURCE_ROOT := $(if $(wildcard $(CURDIR)/go.mod),$(CURDIR),$(if $(wildcard $(CURDIR)/../../go.mod),$(abspath $(CURDIR)/../..),$(abspath $(CURDIR)/..)))
+
+VERSION := $(shell dpkg-parsechangelog -SVersion)
+UPSTREAM_VERSION := $(firstword $(subst -, ,$(VERSION)))
+ARCH := $(shell dpkg-architecture -qDEB_HOST_ARCH)
+PKGDIR := debian/gravity-operator
+BINARY := $(PKGDIR)/usr/bin/gravity-operator
+LDFLAGS := -s -w -X github.com/Sifr-Dev/Gravity/internal/operator.Version=v$(UPSTREAM_VERSION)
+
+.PHONY: all build binary clean
+
+all: build
+
+build:
+	install -d $(dir $(BINARY))
+	cd $(SOURCE_ROOT) && go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" \
+		-o $(CURDIR)/$(BINARY) ./cmd/operator
+
+binary: build
+	install -d $(PKGDIR)/DEBIAN
+	dpkg-gencontrol -pgravity-operator -P$(PKGDIR)
+	dpkg-deb --root-owner-group --build $(PKGDIR) \
+		../gravity-operator_$(VERSION)_$(ARCH).deb
+
+clean:
+	rm -rf $(PKGDIR) debian/files debian/.debhelper
