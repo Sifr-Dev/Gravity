@@ -1,94 +1,201 @@
+<p align="center">
+  <img src="assets/mark.svg" alt="Sifr" width="120">
+</p>
+
 # Gravity
 
 **English** | [العربية](README.ar.md)
 
-A Kubernetes operator that rolls out a web app step by step and rolls it back on
-its own if the error rate or latency gets worse. You declare a `GravityApp`
-(image, replicas, traffic steps, SLO limits). Gravity creates the Deployments and
-Services, moves the canary forward, checks Prometheus before every step, and
-returns to the last good image when a limit is breached.
+Gravity is a Kubernetes operator for stateless web applications. You declare a
+`GravityApp` with the image, the replica count, the traffic steps and the SLO
+limits. Gravity creates the Deployments and Services, moves the canary forward,
+reads the error rate and p99 latency from Prometheus before each promotion, and
+returns to the last image that passed when a gate fails.
 
 [![CI](https://github.com/Sifr-Dev/Gravity/actions/workflows/ci.yml/badge.svg)](https://github.com/Sifr-Dev/Gravity/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Needs a Kubernetes cluster and Prometheus. The quick start uses Docker or Podman,
-kind, kubectl, Helm 3.14+ and Go 1.23+.
+It is built for platform and SRE teams that already run Prometheus and want
+gated rollouts on one Kubernetes cluster without a service mesh. It is not a
+traffic router, a multi-cluster controller or a replacement for Argo Rollouts.
 
-Canary traffic is split by replica ratio behind one Service, so weights are
-approximate. No service mesh. Prometheus is the only metrics source.
+Requires Kubernetes 1.27 or newer and Prometheus. Building needs Go 1.23 or
+newer. The local flow needs Docker or Podman, kind, kubectl and Helm 3.14 or
+newer.
 
-## What it is
+## The safety guarantee
 
-Gravity is a Kubernetes operator built with controller-runtime. A `GravityApp`
-custom resource names an image, a replica count, the traffic steps to walk and
-the SLO thresholds that must hold. The operator creates the Deployments and
-Services, advances the canary step by step, queries Prometheus before each
-promotion, and reverts to the last known good image when the gates fail. Status
-is written only from observed state: a release is never reported `Healthy`
-before every pod runs the new image.
+Gravity never reports a release `Healthy` unless the cluster is running it, and
+it never promotes a release whose gates have not passed. The guarantee has four
+parts, each enforced by the reconcile loop in
+`internal/controller/gravityapp_controller.go`:
 
-The repository ships the CRD, the operator, a Helm chart (with optional
-Prometheus Operator monitors, a local Prometheus and an OpenTelemetry
-collector), a Terraform module that provisions a kind cluster and the Helm
-release, SLO burn-rate alerts, a Grafana dashboard and a demo workload with a
-fault-injection endpoint.
+1. **A gate passes on evidence.** At every canary step with `analysis: true`,
+   and at the blue/green gate, the operator queries Prometheus for the candidate
+   track and requires `error rate <= errorRateThreshold`,
+   `p99 <= latencyP99ThresholdMs` and `requests >= minRequests`. A sample below
+   `minRequests` is inconclusive: it neither passes nor fails, and the step keeps
+   sampling until the analysis deadline.
+2. **An observability failure is not a pass.** If Prometheus returns an error,
+   times out, or returns more than one aggregate series, the release stays
+   parked. When the analysis deadline expires without a conclusive passing
+   sample, Gravity rolls back. There is no path from a failed query to a
+   promotion.
+3. **Promotion is observed, not assumed.** After the last step, the stable
+   Deployment is updated to the new image. `Healthy` is written only when
+   `readyReplicas >= replicas`, `updatedReplicas >= replicas` and the
+   Deployment's `observedGeneration` matches its generation. Until then the phase
+   stays `Progressing`, even if the old pods are still serving.
+4. **Rollback is durable.** `failureLimit` consecutive breaching samples, an
+   analysis timeout or an expired rollout budget calls the same rollback path:
+   the canary or green Deployment is deleted, the stable Deployment is scaled
+   back to the last good image, a blue/green Service selector is restored to
+   `stable`, and the failed image is written to `status.lastFailedImage`. The
+   same spec will not retry that image; a new image or a spec change starts a new
+   release.
+
+One deliberate exception: a canary step with `analysis: false` is a traffic
+step, not a gate. The default final step at 100% has no analysis. Set
+`analysis: true` on that step if the last traffic shift must be gated before the
+stable Deployment is updated.
 
 ## Install
 
-For a real cluster, install the chart:
+Gravity is distributed through the Go module, not a package registry. With Go
+1.23 or newer:
 
 ```sh
-helm install gravity ./charts/gravity
+go install github.com/Sifr-Dev/Gravity@latest
 ```
 
-Try it locally with the kind flow below. The demo (`./scripts/demo.sh`) promotes
-version 2.0.0 and then rolls out a deliberately faulty 3.0.0 that Gravity rolls
-back.
+Go builds the module root, so the binary is named `Gravity`. The manager reads
+the cluster from `-kubeconfig`, `KUBECONFIG` or the in-cluster configuration. It
+needs the `GravityApp` CRD and the RBAC rules from the chart.
 
-## Current capabilities
+To install the full stack on a cluster, including the CRD, RBAC, operator
+Deployment, metrics Service and optional monitoring:
 
-Implemented and tested in this repository:
+```sh
+helm install gravity ./charts/gravity --namespace gravity-system --create-namespace
+```
 
-- **`GravityApp` CRD** — spec for image, replicas, canary steps, SLO gates and
-  rollback policy; status with `phase`, `observedGeneration`, conditions,
-  release progress, per-release analysis, history and rollback count.
-  See `charts/gravity/crds/gravityapp-crd.yaml` and
-  `api/v1alpha1/gravityapp_types.go`.
-- **Reconciliation of Deployments and Services** — stable and candidate
-  workloads with readiness/liveness probes, Prometheus scrape annotations,
-  distinct labels per track and owner references.
-  See `internal/controller/gravityapp_controller.go`.
-- **Canary progression** — steps at 25/50/100% with configurable dwell time,
-  replica-ratio traffic split and per-step Prometheus analysis.
-- **Blue/green progression** — a green Deployment at full size, an SLO-gated
-  Service selector cutover, then promotion of the stable Deployment.
-- **SLO evaluation** — error-rate and p99-latency gates queried from the
-  Prometheus HTTP API, with `minRequests` (inconclusive below the threshold),
-  `failureLimit` consecutive breaches and a bounded analysis timeout.
-- **Automatic rollback** — the candidate is deleted, traffic returns to the
-  stable version, the Service selector is restored for blue/green, and the
-  failed image is recorded so it is not retried until the spec changes.
-- **Fail closed on observability outages** — a Prometheus error never
-  promotes a release; the release stays parked until the analysis deadline,
-  then rolls back.
-- **Truthful status** — `Available`, `Progressing`, `SLOBreached` and
-  `RolledBack` conditions; release phase and step; last sample with the
-  measured values; revision history with `promoted` / `rolledBack` outcomes.
-- **Helm chart** — CRD, RBAC, operator Deployment, metrics Service,
-  ServiceMonitor, PodMonitor, PrometheusRule, a single-replica local
-  Prometheus and an OpenTelemetry Collector. Chart tests in
-  `scripts/check-chart.sh` (assert based) and `charts/gravity/tests/`
-  (helm-unittest suites).
-- **Terraform module** — kind cluster, namespace, Helm release and image
-  loading. See `terraform/`.
-- **Observability assets** — recording rules, four alerts, a nine-panel
-  Grafana dashboard, and a collector pipeline for traces, metrics and logs.
-- **Demo workload** — an instrumented Go HTTP service with Prometheus
-  metrics, OTLP/HTTP trace export and a `/inject` fault endpoint, plus a
-  load generator used by the rollback demo.
+The chart can also run a single-replica Prometheus and an OpenTelemetry
+Collector for local evaluation.
 
-## Architecture
+**Release status.** The published `v0.1.0` tag was cut before the root command
+existed, so `@latest` resolves to a tree without it until the next tag is
+published. On `v0.1.0` the same manager is installed from its subpackage:
+
+```sh
+go install github.com/Sifr-Dev/Gravity/cmd/operator@v0.1.0
+```
+
+That binary is named `operator`.
+
+## Quick start
+
+The local flow builds the operator and the demo images, creates a kind cluster,
+installs the chart with the bundled Prometheus, applies a load generator and
+applies this `GravityApp`:
+
+```sh
+make images
+./scripts/kind-up.sh
+./scripts/deploy-local.sh
+```
+
+The manifest below is the one in
+[`examples/sample-app/app.yaml`](examples/sample-app/app.yaml) and the one
+`deploy-local.sh` applies:
+
+```yaml
+apiVersion: gravity.sifr.dev/v1alpha1
+kind: GravityApp
+metadata:
+  name: sample
+  namespace: default
+  labels:
+    app.kubernetes.io/part-of: gravity-demo
+spec:
+  image: gravity/sample-app:1.0.0
+  replicas: 4
+  port: 8080
+  servicePort: 80
+  strategy: canary
+  canary:
+    steps:
+      - weight: 25
+        pause: 20s
+        analysis: true
+      - weight: 50
+        pause: 20s
+        analysis: true
+      - weight: 100
+        pause: 10s
+        analysis: false
+  slo:
+    provider: prometheus
+    endpoint: http://gravity-prometheus.gravity-system.svc:9090
+    window: 20s
+    minRequests: 20
+    failureLimit: 2
+    errorRateThreshold: 0.10
+    latencyP99ThresholdMs: 400
+    analysisInterval: 5s
+    analysisTimeout: 90s
+  rollbackOnFailure: true
+  historyLimit: 10
+```
+
+Watch the rollout:
+
+```sh
+kubectl get gravityapps -w
+```
+
+Promote a healthy version, then roll out the faulty build:
+
+```sh
+kubectl patch gravityapp sample --type=merge \
+  -p '{"spec":{"image":"gravity/sample-app:2.0.0"}}'
+kubectl wait --for=jsonpath='{.status.targetImage}'=gravity/sample-app:2.0.0 \
+  gapp/sample --timeout=60s
+kubectl wait --for=condition=Progressing=false gapp/sample --timeout=300s
+
+kubectl patch gravityapp sample --type=merge \
+  -p '{"spec":{"image":"gravity/sample-app:3.0.0"}}'
+kubectl wait --for=jsonpath='{.status.targetImage}'=gravity/sample-app:3.0.0 \
+  gapp/sample --timeout=60s
+kubectl wait --for=condition=RolledBack=true gapp/sample --timeout=300s
+kubectl get gapp sample -o jsonpath='{.status.phase}{"\n"}{.status.lastFailureReason}{"\n"}'
+```
+
+`sample-app:3.0.0` is built with a 90% 5xx rate and 700 ms of added latency.
+The canary analysis breaches both gates and Gravity returns the Service to
+`sample-app:2.0.0`.
+
+### What was run
+
+The manifest above is the one applied by `deploy-local.sh` and used for every
+transcript in [`evidence/`](evidence/). On 2026-12-02 this tree was built, loaded
+into the existing kind v1.37.0 cluster and restarted as the operator Deployment.
+The 2.0.0 promotion passed the 25% and 50% gates, then the faulty 3.0.0 rollout
+breached both gates and rolled back to 2.0.0 at an error rate of 1.0000 and p99
+of 995 ms. The full transcript is `evidence/demo.txt`. The earlier deployment and
+rollback transcripts are `evidence/deploy.txt` and
+`evidence/deploy-verified.txt`.
+
+The kind cluster has one node. The operator ran as a single replica. The chart
+used the bundled single-replica Prometheus, and the load generator ran in the
+`default` namespace.
+
+## How it works
+
+A `GravityApp` becomes a stable Deployment and Service, plus a canary or green
+Deployment while a release is in flight. Traffic is split by replica count
+behind one Service, so weights are approximate. The operator owns both
+Deployments and the Service, and writes status only from state it has observed.
 
 ```mermaid
 flowchart LR
@@ -97,224 +204,77 @@ flowchart LR
     op -->|create / update| stable[Deployment app-stable]
     op -->|create / update| candidate[Deployment app-canary or app-green]
     op -->|selector / replica ratio| svc[Service app]
-    svc --> load[loadgen]
+    svc --> load[loadgen or users]
     stable -->|/metrics| prom[(Prometheus)]
     candidate -->|/metrics| prom
     op -->|PromQL: error rate, p99| prom
     op -->|status subresource| api
-    stable -->|OTLP/HTTP traces| otel[OTel Collector]
-    candidate -->|OTLP/HTTP traces| otel
 ```
 
-Reconcile loop, per release:
-
-1. Ensure the stable Deployment and Services exist.
-2. On a new image, create the candidate Deployment at the first step's weight.
-3. Wait for the candidate pods to be ready, dwell for the step pause, then
-   query Prometheus for the candidate track.
-4. Pass → advance; breach `failureLimit` times or exceed the analysis timeout
-   → roll back; inconclusive → sample again.
-5. After the last step, update the stable Deployment and wait for every pod to
-   be on the new template before reporting `Healthy`.
-
-## Quick start (kind)
-
-Prerequisites: Docker (or Podman), `kind`, `kubectl`, `helm` 3.14+ and Go 1.23+.
-
-```bash
-make images                 # build operator, sample app (1.0.0, 2.0.0, faulty 3.0.0), loadgen
-./scripts/kind-up.sh        # create the "gravity" kind cluster
-./scripts/deploy-local.sh   # helm install + local Prometheus + loadgen + sample GravityApp
-kubectl get gravityapps -w  # phase, weight, rollbacks
-```
-
-Run the failure demo:
-
-```bash
-./scripts/demo.sh | tee evidence/demo.txt
-```
-
-The script promotes `sample-app:2.0.0`, then rolls out `sample-app:3.0.0`
-(built with a 90% 5xx rate and 700 ms latency). The canary analysis breaches
-both gates and Gravity rolls back to the previous version.
-
-Manual version of the same flow:
-
-```bash
-kubectl patch gravityapp sample --type=merge \
-  -p '{"spec":{"image":"gravity/sample-app:2.0.0"}}'
-kubectl get gapp sample -o jsonpath='{.status.phase} {.status.candidateWeight}{"\n"}'
-
-kubectl patch gravityapp sample --type=merge \
-  -p '{"spec":{"image":"gravity/sample-app:3.0.0"}}'
-kubectl wait --for=condition=RolledBack=true gapp/sample --timeout=300s
-kubectl get gapp sample -o jsonpath='{.status.phase}{"\n"}{.status.lastFailureReason}{"\n"}'
-```
+The full loop, state machine and rollback trigger are in
+[`docs/architecture.md`](docs/architecture.md).
 
 ## Verification
 
+Run on this tree on 2026-12-02:
+
 | Check | Command | Result |
 |---|---|---|
-| Format | `gofmt -l .` | no output |
-| Vet | `go vet ./...` | pass |
 | Build | `go build ./...` | pass |
-| Unit tests | `go test ./... -count=1` | 4 packages ok; 26 test functions, 32 cases |
-| Race detector | `go test ./... -race -count=1` | 4 packages ok |
-| Chart lint | `helm lint charts/gravity` | 1 chart linted, 0 failed |
-| Chart render | `helm template gravity charts/gravity --include-crds` | 6 objects; 18 with every component |
-| Chart assertions | `./scripts/check-chart.sh` | passed: 17 helm-unittest cases, 3 render modes |
-| Chart unit tests | `helm unittest charts/gravity` | 4 suites, 17 tests passed |
-| Terraform format | `terraform -chdir=terraform fmt -check -recursive` | pass |
-| Terraform validate | `terraform -chdir=terraform validate` | pass |
+| Vet | `go vet ./...` | pass |
+| Unit tests | `go test ./... -count=1` | 4 packages with tests, 26 test functions, 32 cases |
+| Race detector | `go test ./... -race -count=1` | pass |
+| Format | `gofmt -l .` | no output |
+| Chart assertions | `./scripts/check-chart.sh` | 6 default objects, 18 with every component |
+| Chart unit tests | `helm unittest charts/gravity` | 4 suites, 17 tests |
+| Terraform | `terraform -chdir=terraform fmt -check -recursive` and `terraform -chdir=terraform validate` | pass |
 | Manifests | `python3 scripts/validate-manifests.py` | 8 YAML files, 9 dashboard panels, 4 alerts |
-| Prometheus rules | `promtool check rules observability/prometheus/rules.yaml` | SUCCESS: 6 rules found |
-| Prometheus config | `promtool check config` on the chart-rendered `prometheus.yml` | valid, 1 rule file, 6 rules |
-| Dashboard queries | every panel expression evaluated on Prometheus 2.55.1 | 8/8 parsed, 0 errors |
-| OTel collector | `otelcol-contrib validate` on the standalone and rendered configs | both valid (v0.111.0) |
-| Cluster deploy | `./scripts/deploy-local.sh` | kind v1.37.0, operator 1/1, app Healthy 4/4 |
-| Canary promotion | `./scripts/demo.sh` | 1.0.0 → 2.0.0 through 25/50/100% steps |
-| SLO rollback | `./scripts/demo.sh` | 3.0.0 rolled back at 84.2% errors / 995 ms p99 |
+| Cluster demo | `./scripts/demo.sh` | 2.0.0 promoted; 3.0.0 rolled back at 1.0000 errors and 995 ms p99 |
 
-Raw output lives in [`evidence/`](evidence/):
-`local-verify.txt` (toolchain checks), `cluster-info.txt` (cluster and
-operator), `deploy.txt` (Helm install and first rollout), `demo.txt` (canary
-promotion, forced SLO breach, rollback, Prometheus measurements).
+The tests use the controller-runtime fake client. There is no envtest suite, so
+admission, defaulting and the real Deployment controller are not exercised
+in-process. The coverage, the cluster evidence and the checks that were not run
+are listed in [`docs/verification.md`](docs/verification.md).
 
-### Deployment evidence
+## Limits
 
-The transcript is in
-[`evidence/deploy-verified.txt`](evidence/deploy-verified.txt): a 2.0.0
-promotion through the 25/50/100% steps, then a real SLO-gated rollback of the
-faulty 3.0.0, with rollback condition `RolledBack` and peak canary error ratio
-0.876 / p99 0.995 from Prometheus. The other checks above also run outside the
-cluster.
+- Canary weights are replica ratios behind one Service. They are approximate,
+  and `replicas: 1` creates no canary.
+- Prometheus is the only metrics source. A missing series reads as zero requests
+  and stays inconclusive.
+- The operator watches one cluster with cluster-wide RBAC. There is no
+  namespace-scoped mode and no multi-cluster querying.
+- The final canary step runs no analysis by default. Gate it explicitly if the
+  last traffic shift must be tested.
+- A rollback restores the desired state and deletes the candidate. It does not
+  guarantee instant capacity while the stable pods restart.
+- No admission webhook, PodDisruptionBudget, HPA, NetworkPolicy or image signing
+  is created.
 
-The cluster was created with `kind` and the `kindest/node:v1.37.0` image. The
-operator ran as a single replica.
-
-Healthy rollout of the first version:
-
-```
-NAME     PHASE     STABLE                     TARGET   WEIGHT   ROLLBACKS   AGE
-sample   Healthy   gravity/sample-app:1.0.0                                 4s
-deployment.apps/sample-stable   4/4   4   4
-```
-
-Promotion to `2.0.0` (step 1 gate: `within SLO ... p99 5.0ms ... over 192
-requests`, step 2 gate over 380 requests, then `ReleasePromoted`):
-
-```
-sample   Healthy   gravity/sample-app:2.0.0                                 90s
-sample-stable   4/4   4   4
-```
-
-Rollout of the faulty `3.0.0` build and the resulting rollback:
-
-```
-phase: Degraded
-stableImage: gravity/sample-app:2.0.0
-rollbackCount: 1
-lastAnalysis:
-  errorRate: 0.8421052631578947
-  latencyP99Ms: 995.0000000000001
-  requests: 45.1098
-  track: canary
-  passed: false
-lastFailureReason: 'SLO breach: error rate 0.8421 exceeds threshold 0.1000; p99
-  latency 995.0ms exceeds threshold 400.0ms'
-conditions:
-- type: SLOBreached   status: "True"  reason: AnalysisFailed
-- type: RolledBack    status: "True"  reason: AutomaticRollback
-history:
-- image: gravity/sample-app:3.0.0  outcome: rolledBack
-- image: gravity/sample-app:2.0.0  outcome: promoted
-```
-
-Peak canary measurements from the in-cluster Prometheus over the failed
-release: error ratio `0.8421`, p99 `0.995s`; no stable 5xx series was observed.
-The canary Deployment was removed and the Service returned to four `2.0.0`
-pods.
+The complete list is in [`docs/limits.md`](docs/limits.md).
 
 ## Repository map
 
-```
-api/v1alpha1/                 GravityApp types and deepcopy
-cmd/operator/                 manager entrypoint
+```text
+main.go                       root command installed by `go install`
+cmd/operator/                 container entrypoint, same manager
 cmd/sample-app/               instrumented demo workload with fault injection
 cmd/loadgen/                  fixed-rate HTTP load generator
-internal/controller/          reconcile, canary/blue-green state machine, rollback
+api/v1alpha1/                 GravityApp types and deepcopy
+internal/controller/          reconcile loop, canary and blue/green state machine, rollback
+internal/operator/            manager construction shared by both entrypoints
 internal/metrics/             Prometheus HTTP API client and query templates
 internal/slo/                 pure SLO gate evaluation
 internal/otlpexport/          OTLP/HTTP JSON span exporter
 charts/gravity/               Helm chart: CRD, RBAC, operator, monitoring, OTel
 observability/                Prometheus rules, Grafana dashboard, collector config
-terraform/                    kind + namespace + Helm release module
+terraform/                    kind, namespace and Helm release module
 examples/sample-app/          GravityApp and loadgen manifests
 scripts/                      build, deploy, demo and verification scripts
-evidence/                     real command output from the local cluster
+evidence/                     cluster transcripts
+docs/                         architecture, verification and limits
 ```
-
-## How the SLO gates work
-
-Every sample queries three PromQL expressions against the candidate's track
-label (`stable`, `canary` or `green`):
-
-- `gravity_http_requests_total{code=~"5.."}` / all requests → error rate,
-- `histogram_quantile(0.99, ... gravity_http_request_duration_seconds_bucket)`
-  → p99 latency in milliseconds,
-- `increase(...)` → request volume for the `minRequests` check.
-
-A sample is **inconclusive** below `minRequests`, **passing** when both values
-are within their thresholds and **breaching** otherwise. `failureLimit`
-consecutive breaches trigger rollback; a single passing sample resets the
-counter. The queries are overridable per app through `spec.slo.queries`.
-
-## Limitations
-
-- **Approximate traffic weights.** Canary traffic is split by replica ratio
-  behind one Service, not by a proxy or service mesh. Weights are indicative;
-  with `replicas: 1` no candidate is created (the split protects the stable
-  pod), and with small replica counts the granularity is coarse. Exact
-  percentage routing, header/cookie affinity and per-request splitting are not
-  implemented.
-- **One metric backend.** Only Prometheus over its HTTP API is implemented.
-  There is no multi-cluster querying, no Thanos/Cortex remote-read support and
-  no metrics baseline comparison between stable and canary beyond the
-  per-track query.
-- **No admission webhook.** Defaults described in the CRD are applied by the
-  controller, not the API server; `kubectl get -o yaml` shows the declared
-  values, while status reflects the effective ones. Invalid specs are reported
-  in status rather than rejected at admission.
-- **CRD and deepcopy are hand-maintained.** They were written to match the Go
-  types and covered by tests, but are not regenerated by `controller-gen`.
-- **Cluster-scoped operator.** RBAC and the watch are cluster-wide; there is no
-  namespace-scoped mode. Leader election exists but was only exercised as a
-  single replica.
-- **No HA Prometheus.** The bundled Prometheus is a single replica with an
-  `emptyDir`; it is for local evaluation, not production.
-- **OpenTelemetry scope.** The sample app exports traces (OTLP/HTTP JSON) and
-  structured logs carrying trace IDs. The operator itself does not emit OTel
-  traces; its metrics are controller-runtime's Prometheus metrics. The
-  collector's OTLP metrics/logs pipelines are configured but the demo does not
-  push application logs or metrics through them.
-- **No e2e envtest.** Unit tests use the fake client. No control-plane
-  binaries (`setup-envtest`) were downloaded, so admission/defaulting and
-  Deployment controller behaviour are not exercised in-process.
-- **Demo fault injection.** The `/inject` endpoint and the faulty `3.0.0`
-  image are deliberately unauthenticated test aids. Never expose them.
-- **No PodDisruptionBudget, HPA or network policy** is created for workloads.
-
-## What it does not do
-
-- Exact traffic splitting through a lightweight router or Gateway API.
-- Stable-vs-canary comparative analysis and multi-window burn-rate gating.
-- Admission webhook for validation and server-side defaulting.
-- Namespace-scoped operation and a tested multi-replica leader election.
-- Automatic `controller-gen` regeneration check in CI.
-- OTel metrics/logs pipelines from the workload and operator traces.
-- e2e tests with envtest and a kind-based GitHub Actions job.
-- Image signing, SBOM generation and policy enforcement.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
