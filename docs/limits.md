@@ -133,8 +133,9 @@ must never be exposed.
 ## Versioning
 
 The CRD is `v1alpha1`. Field names can change before `v1`. The module is at
-`v0.1.0`; the published tag does not contain the root `go install` command, so
-that command resolves from the next tag. See [Verification](verification.md).
+`v0.2.0`; the published tag includes the root `go install` command, so
+`go install github.com/Sifr-Dev/Gravity@latest` builds the manager. See
+[Verification](verification.md).
 
 ## Related
 
