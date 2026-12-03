@@ -1,5 +1,7 @@
 # Limits
 
+**English** | [العربية](ar/limits.md)
+
 Gravity is deliberately narrow. This page lists what it does not do so the
 safety guarantee is read with the right boundary.
 

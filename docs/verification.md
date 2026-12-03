@@ -1,5 +1,7 @@
 # Verification
 
+**English** | [العربية](ar/verification.md)
+
 This page records what is tested, how it is tested, and what is not covered.
 Commands were run on 2026-12-02 with Go 1.27.4 on linux/amd64, Helm 4.3.0,
 Terraform 1.15.9 and Python 3.14.
