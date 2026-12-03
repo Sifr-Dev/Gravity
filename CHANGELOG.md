@@ -3,7 +3,7 @@
 All notable changes to Gravity are recorded here. The project uses semantic
 versioning and the format follows Keep a Changelog.
 
-## Unreleased
+## v0.2.0 - 2026-12-03
 
 ### Added
 
@@ -16,7 +16,11 @@ versioning and the format follows Keep a Changelog.
   manager for linux/amd64 and linux/arm64 into `tar.gz` archives with
   `SHA256SUMS`, and attaches them to the GitHub Release.
 - `--version` on the manager. The release build stamps it with
-  `-ldflags "-X ...internal/operator.Version=<tag>"`; local builds report `dev`.
+  `-ldflags "-X ...internal/operator.Version=<tag>"`, and the default reports
+  the current release.
+- Distribution-native packaging under `packaging/` for Debian, Fedora, openSUSE,
+  Gentoo and Nix. Every channel builds the same `cmd/operator` source from the
+  `v0.2.0` tag tarball and installs `/usr/bin/gravity-operator`.
 - Sifr v7 product mark at `assets/brand/product.svg` and the horizontal lockups
   in `assets/brand/`.
 
