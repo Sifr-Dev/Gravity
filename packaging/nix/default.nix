@@ -5,13 +5,13 @@
 
 buildGoModule rec {
   pname = "gravity-operator";
-  version = "0.1.0";
+  version = "0.2.0";
 
   src = fetchFromGitHub {
     owner = "Sifr-Dev";
     repo = "Gravity";
     rev = "v${version}";
-    hash = "sha256-ULQ3UPxMSG9eB8XWklfXBJsAboMQO1aIbEIiYDA7qN4=";
+    hash = "sha256-yPZ2+xupxtgqf6bJk44tvVZzg5WKhsO1nQ47sjdSbmw=";
   };
 
   vendorHash = "sha256-PKdhiO1gqGvXOGslrJcblaQsA5qjCCFT49gyeMPt1d8=";
