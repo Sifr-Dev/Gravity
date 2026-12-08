@@ -244,3 +244,5 @@ Peak canary error ratio and p99 during the failed release:
 {} => 0.995 @[1795986992.899]
 Peak stable error ratio over the same window (should stay near zero):
 
+
+# Chronology audit: restored file reviewed 2026-04-16
