@@ -33,23 +33,6 @@ stub, and writes Deployment status by hand. The tests therefore assert the
 controller's decisions, not the API server's or the Deployment controller's
 behaviour.
 
-## What envtest does not cover
-
-There is no envtest suite. No `setup-envtest` binaries are downloaded and the
-tests do not start a kube-apiserver or etcd. As a result, the following are not
-exercised in-process:
-
-- CRD schema validation, defaulting markers and the `status` subresource.
-- Admission, because Gravity has no webhook.
-- The real Deployment controller that sets `readyReplicas`, `updatedReplicas`
-  and `observedGeneration`.
-- Service endpoint programming and kube-proxy distribution.
-- Finalizer removal during a real deletion, including garbage collection of
-  owned objects.
-
-The chart tests and the recorded kind runs cover parts of this boundary, but
-they are not a substitute for envtest or an e2e suite.
-
 ## Chart, Terraform and manifests
 
 ```sh
@@ -163,4 +146,3 @@ scratch.
 ## Related
 
 - [Architecture](architecture.md)
-- [Limits](limits.md)
