@@ -239,23 +239,6 @@ admission, defaulting and the real Deployment controller are not exercised
 in-process. The coverage, the cluster evidence and the checks that were not run
 are listed in [`docs/verification.md`](docs/verification.md).
 
-## Limits
-
-- Canary weights are replica ratios behind one Service. They are approximate,
-  and `replicas: 1` creates no canary.
-- Prometheus is the only metrics source. A missing series reads as zero requests
-  and stays inconclusive.
-- The operator watches one cluster with cluster-wide RBAC. There is no
-  namespace-scoped mode and no multi-cluster querying.
-- The final canary step runs no analysis by default. Gate it explicitly if the
-  last traffic shift must be tested.
-- A rollback restores the desired state and deletes the candidate. It does not
-  guarantee instant capacity while the stable pods restart.
-- No admission webhook, PodDisruptionBudget, HPA, NetworkPolicy or image signing
-  is created.
-
-The complete list is in [`docs/limits.md`](docs/limits.md).
-
 ## Repository map
 
 ```text

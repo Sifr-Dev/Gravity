@@ -201,6 +201,5 @@ Prometheus مؤقتًا حسب نقطة النهاية ومجموعة الاست
 ## ذات صلة
 
 - [Verification](verification.md)
-- [Limits](limits.md)
 
 </div>

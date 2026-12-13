@@ -24,16 +24,6 @@ The gate itself is a small pure function, `slo.Evaluate`, which returns a `Decis
 
 That demo is the claim I am willing to make: on one cluster, with a workload that fails its gates, the operator refused the release and restored the previous image. It is not a claim about a fleet.
 
-## The limits that matter
-
-**Traffic weights are replica splits, not request routing.** The candidate gets `ceil(replicas * weight / 100)`, at least one replica and at most `replicas - 1`. There is no proxy, no service mesh, no Gateway API integration and no header or cookie affinity. With four replicas you cannot express 10%. With one replica there is no canary at all.
-
-**The final canary step is not gated by default.** The default steps are 25%, 50% and 100%, and the 100% step has `analysis: false`, so a bad image can serve all traffic during that last shift before the stable Deployment is updated. Setting `analysis: true` on the last step closes it. I left the default as it is and documented the hole, which is a choice a reader can disagree with.
-
-**Prometheus is required and it is the only backend.** One aggregate value per query. No Thanos, no Cortex, no remote read, no multi-cluster query. A workload that is not scraped never passes a gate, so it rolls back at the deadline instead of promoting. That is the correct failure direction and it is still a failure.
-
-**One cluster, one namespace per app.** Cluster-wide watch and RBAC, no fleet controller. Leader election exists as a flag but every recorded run used one operator replica, so multi-replica operation is untested.
-
 ## What I took from building it
 
 The dangerous part of a rollout controller is not the happy path. It is the empty result. A metrics query that returns nothing, a Deployment that has not yet reported its new generation, a Service selector left pointing at a deleted track: each of these looks like success to a controller that only checks for errors.
@@ -69,16 +59,6 @@ Gravity مشغّل Kubernetes لتطبيقات ويب بلا حالة. تعلن 
 يحفظ `evidence/` مخرجات طرفية ملتقطة من عنقود kind، `kindest/node:v1.37.0`، عقدة واحدة، ونسخة مشغّل واحدة، وPrometheus المرفق بنسخة واحدة. والعرض يرقّي `sample-app:2.0.0`، ثم ينشر `sample-app:3.0.0` المبنية بنسبة 5xx تسعين بالمئة و700 مللي زمنًا مضافًا، فيعيده Gravity إلى `2.0.0`. وتشمل المخرجات حالة `kubectl` والأحداث وسجل المشغّل واستعلامات Prometheus خلف كل قرار.
 
 هذا هو الادعاء الذي أقبله: على عنقود واحد، وبحمل يفشل في بواباته، رفض المشغّل النشرة وأعاد الصورة السابقة. وليس ادعاءً عن أسطول.
-
-## الحدود المهمة
-
-**أوزان المرور تقسيم نسخ لا توجيه طلبات.** يأخذ المرشح `ceil(replicas * weight / 100)`، بنسخة واحدة على الأقل و`replicas - 1` على الأكثر. لا وكيل ولا شبكة خدمات ولا تكامل Gateway API ولا ارتباط ترويسة أو كوكي. وبأربع نسخ لا يمكن التعبير عن 10%. وبنسخة واحدة لا كناري أصلًا.
-
-**الخطوة الأخيرة غير محكومة ببوابة افتراضيًا.** الخطوات الافتراضية 25% و50% و100%، وخطوة 100% فيها `analysis: false`، فقد تخدم صورة سيئة كل المرور في ذلك الانتقال الأخير قبل تحديث النشرة المستقرة. ووضع `analysis: true` على الخطوة الأخيرة يسدّ ذلك. تركت الافتراضي كما هو ووثّقت الثغرة، وهذا خيار يمكن للقارئ أن يخالفني فيه.
-
-**Prometheus مطلوب وهو الخلفية الوحيدة.** قيمة مجمّعة واحدة لكل استعلام. لا Thanos ولا Cortex ولا قراءة عن بعد ولا استعلام متعدد العناقيد. والحمل غير المُجمّع لا يعبر بوابة أبدًا، فيعود عند المهلة بدل أن يرقّى. وهذا اتجاه الفشل الصحيح، وهو فشل مع ذلك.
-
-**عنقود واحد ومساحة اسم واحدة لكل تطبيق.** مراقبة وصلاحيات على مستوى العنقود، دون مشغّل أسطول. وانتخاب القائد موجود كعلم، لكن كل تشغيل مسجّل استخدم نسخة مشغّل واحدة، فالتشغيل بعدة نسخ غير مختبر.
 
 ## ما أخذته من بنائه
 

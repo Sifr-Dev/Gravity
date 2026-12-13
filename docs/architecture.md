@@ -207,4 +207,3 @@ The manager uses controller-runtime's default single worker for the
 ## Related
 
 - [Verification](verification.md)
-- [Limits](limits.md)
